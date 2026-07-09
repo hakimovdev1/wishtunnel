@@ -27,7 +27,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@wishtunnel/protocol": "^1.0.4"
+    "@wishtunnel/protocol": "^1.0.5"
   },
   "author": "Rasulbek Hakimov <rasulbekhakimovdev@gmail.com>",
   "homepage": "https://github.com/hakimovdev1/wishtunnel/tree/main/packages/types",
