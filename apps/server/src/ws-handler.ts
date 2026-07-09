@@ -146,9 +146,9 @@ export class TunnelGateway {
         if (!result.valid) {
           this.send(session.socket, {
             type: "REGISTER_ERROR",
-            reason: `authentication failed: ${result.reason ?? "invalid token"}`,
+            reason: `authentication failed: ${result.reason ?? "invalid token"}, you can get your token from http://t.me/wishtunnel_bot`,
           });
-          session.socket.close(1008, "authentication failed");
+          session.socket.close(1008, "authentication failed | you can get your token from http://t.me/wishtunnel_bot");
           return;
         }
         session.authenticated = true;
