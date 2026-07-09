@@ -203,7 +203,7 @@ export class TunnelGateway {
       return;
     }
     if (this.config.jwtSecret && !session.authenticated) {
-      this.registerError(ws, "authentication required");
+      this.registerError(ws, "authentication required | you can get your token from http://t.me/wishtunnel_bot");
       return;
     }
     if (!this.accepting) {
