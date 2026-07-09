@@ -27,8 +27,9 @@ wishtunnel http 3000
 
 | Command | Description |
 | --- | --- |
-| `wishtunnel http <port>` | Expose a local HTTP server |
-| `wishtunnel http 3000 --subdomain my-app` | Request `my-app.wishtunnel.com` |
+| `wishtunnel http <port>` | Expose a local HTTP server (alias: `wishtunnel host`) |
+| `wishtunnel host 4040 backend` | Request `backend.<domain>` for local port 4040 |
+| `wishtunnel http 3000 --subdomain my-app` | Same via flag |
 | `wishtunnel http 3000 --host 0.0.0.0` | Forward to a non-loopback local host |
 | `wishtunnel http 3000 --server wss://tunnel.example.com/_tunnel` | Use a self-hosted server |
 | `wishtunnel tcp <port>` | TCP tunnels (coming soon) |

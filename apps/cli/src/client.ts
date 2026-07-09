@@ -24,7 +24,7 @@ import {
 } from "@wishtunnel/utils";
 import type { RequestLogEntry, TunnelInfo } from "@wishtunnel/types";
 
-export const CLI_VERSION = "1.0.0";
+export const CLI_VERSION = "1.0.1";
 
 /** Reconnect backoff schedule: 1s, 2s, 4s, 8s, ... capped at 30s. */
 const BASE_RECONNECT_DELAY_MS = 1_000;

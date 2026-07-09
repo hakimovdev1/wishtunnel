@@ -1,6 +1,6 @@
 {
   "name": "@wishtunnel/cli",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Wishtunnel CLI: expose your local server to the internet with one command.",
   "license": "MIT",
   "type": "module",

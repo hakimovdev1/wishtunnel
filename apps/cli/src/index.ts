@@ -14,14 +14,23 @@ program
 program
   .command("http")
   .alias("host")
-  .description("Expose a local HTTP server, e.g. `wishtunnel http 3000` (alias: host)")
+  .description(
+    "Expose a local HTTP server, e.g. `wishtunnel host 4040 backend` (alias: host)",
+  )
   .argument("<port>", "local port to expose")
-  .option("--subdomain <string>", "request a specific subdomain")
+  .argument("[subdomain]", "custom subdomain, e.g. `backend` -> backend.<domain>")
+  .option("--subdomain <string>", "request a specific subdomain (same as the positional argument)")
   .option("--host <string>", "local host to forward to", "127.0.0.1")
   .option("--server <url>", "tunnel server WebSocket URL")
-  .action(async (port: string, options: { subdomain?: string; host: string; server?: string }) => {
-    await runHttp(port, options);
-  });
+  .action(
+    async (
+      port: string,
+      subdomain: string | undefined,
+      options: { subdomain?: string; host: string; server?: string },
+    ) => {
+      await runHttp(port, { ...options, subdomain: subdomain ?? options.subdomain });
+    },
+  );
 
 program
   .command("tcp")
