@@ -13,7 +13,8 @@ program
 
 program
   .command("http")
-  .description("Expose a local HTTP server, e.g. `wishtunnel http 3000`")
+  .alias("host")
+  .description("Expose a local HTTP server, e.g. `wishtunnel http 3000` (alias: host)")
   .argument("<port>", "local port to expose")
   .option("--subdomain <string>", "request a specific subdomain")
   .option("--host <string>", "local host to forward to", "127.0.0.1")

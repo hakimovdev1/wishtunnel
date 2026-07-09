@@ -28,5 +28,21 @@
   },
   "dependencies": {
     "zod": "^3.23.8"
-  }
+  },
+  "author": "Rasulbek Hakimov <rasulbekhakimovdev@gmail.com>",
+  "homepage": "https://github.com/hakimovdev1/wishtunnel/tree/main/packages/protocol",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakimovdev1/wishtunnel.git",
+    "directory": "packages/protocol"
+  },
+  "bugs": {
+    "url": "https://github.com/hakimovdev1/wishtunnel/issues"
+  },
+  "keywords": [
+    "wishtunnel",
+    "tunnel",
+    "protocol",
+    "websocket"
+  ]
 }

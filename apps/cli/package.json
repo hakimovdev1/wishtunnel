@@ -42,5 +42,23 @@
   },
   "devDependencies": {
     "@types/ws": "^8.5.13"
-  }
+  },
+  "author": "Rasulbek Hakimov <rasulbekhakimovdev@gmail.com>",
+  "homepage": "https://github.com/hakimovdev1/wishtunnel/tree/main/apps/cli",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakimovdev1/wishtunnel.git",
+    "directory": "apps/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/hakimovdev1/wishtunnel/issues"
+  },
+  "keywords": [
+    "wishtunnel",
+    "tunnel",
+    "ngrok",
+    "localhost",
+    "expose",
+    "cli"
+  ]
 }

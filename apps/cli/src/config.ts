@@ -13,7 +13,7 @@ export const CONFIG_DIR = join(homedir(), ".wishtunnel");
 export const CONFIG_PATH = join(CONFIG_DIR, "config.json");
 
 export const DEFAULT_SERVER_URL =
-  process.env.WISHTUNNEL_SERVER ?? "wss://wishtunnel.com/_tunnel";
+  process.env.WISHTUNNEL_SERVER ?? "wss://tunnel.wishdevs.uz/_tunnel";
 
 export async function readCliConfig(): Promise<CliConfig> {
   try {

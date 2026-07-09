@@ -28,5 +28,19 @@
   },
   "dependencies": {
     "@wishtunnel/protocol": "workspace:^"
-  }
+  },
+  "author": "Rasulbek Hakimov <rasulbekhakimovdev@gmail.com>",
+  "homepage": "https://github.com/hakimovdev1/wishtunnel/tree/main/packages/types",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakimovdev1/wishtunnel.git",
+    "directory": "packages/types"
+  },
+  "bugs": {
+    "url": "https://github.com/hakimovdev1/wishtunnel/issues"
+  },
+  "keywords": [
+    "wishtunnel",
+    "types"
+  ]
 }

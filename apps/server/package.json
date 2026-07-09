@@ -37,5 +37,22 @@
   "devDependencies": {
     "@types/ws": "^8.5.13",
     "undici": "^7.2.0"
-  }
+  },
+  "author": "Rasulbek Hakimov <rasulbekhakimovdev@gmail.com>",
+  "homepage": "https://github.com/hakimovdev1/wishtunnel/tree/main/apps/server",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakimovdev1/wishtunnel.git",
+    "directory": "apps/server"
+  },
+  "bugs": {
+    "url": "https://github.com/hakimovdev1/wishtunnel/issues"
+  },
+  "keywords": [
+    "wishtunnel",
+    "tunnel",
+    "reverse-proxy",
+    "ngrok",
+    "fastify"
+  ]
 }

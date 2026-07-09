@@ -29,5 +29,21 @@
   "dependencies": {
     "@wishtunnel/protocol": "workspace:^",
     "pino": "^9.5.0"
-  }
+  },
+  "author": "Rasulbek Hakimov <rasulbekhakimovdev@gmail.com>",
+  "homepage": "https://github.com/hakimovdev1/wishtunnel/tree/main/packages/utils",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hakimovdev1/wishtunnel.git",
+    "directory": "packages/utils"
+  },
+  "bugs": {
+    "url": "https://github.com/hakimovdev1/wishtunnel/issues"
+  },
+  "keywords": [
+    "wishtunnel",
+    "streams",
+    "backpressure",
+    "websocket"
+  ]
 }
