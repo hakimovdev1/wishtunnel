@@ -8,5 +8,17 @@ export default defineConfig({
   clean: true,
   target: "es2023",
   platform: "node",
-  noExternal: ["@wishtunnel/protocol", "@wishtunnel/types", "@wishtunnel/utils"],
+  bundle: true,
+  splitting: false,
+  external: [
+    "fastify",
+    "ws",
+    "zod",
+    "@fastify/rate-limit",
+    "@wishtunnel/protocol",
+    "@wishtunnel/types",
+    "@wishtunnel/utils",
+    "pino",
+    "pino-pretty",
+  ],
 });
