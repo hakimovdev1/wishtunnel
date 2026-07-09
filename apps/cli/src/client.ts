@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { PassThrough } from "node:stream";
 import WebSocket from "ws";
 import { request as undiciRequest, type Dispatcher } from "undici";
+import packageJson from "../package.json";
 
 type UndiciResponseHeaders = Record<string, string | string[] | undefined>;
 import {
@@ -24,7 +25,7 @@ import {
 } from "@wishtunnel/utils";
 import type { RequestLogEntry, TunnelInfo } from "@wishtunnel/types";
 
-export const CLI_VERSION = "1.0.1";
+export const CLI_VERSION = packageJson.version;
 
 /** Reconnect backoff schedule: 1s, 2s, 4s, 8s, ... capped at 30s. */
 const BASE_RECONNECT_DELAY_MS = 1_000;

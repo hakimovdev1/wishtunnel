@@ -212,6 +212,22 @@ describe("wishtunnel end-to-end", () => {
     }
   });
 
+  it("rejects subdomains shorter than 5 characters", async () => {
+    const shortClient = new TunnelClient({
+      serverUrl: `ws://127.0.0.1:${serverPort}/_tunnel`,
+      localPort,
+      subdomain: "abc",
+      protocol: "http",
+    });
+    const failure = await new Promise<Error>((resolve, reject) => {
+      shortClient.once("error", resolve);
+      shortClient.once("connected", () => reject(new Error("short subdomain registration succeeded")));
+      shortClient.start();
+    });
+    expect(failure.message).toContain("at least 5");
+    await shortClient.stop();
+  });
+
   it("rejects duplicate subdomains", async () => {
     const dup = new TunnelClient({
       serverUrl: `ws://127.0.0.1:${serverPort}/_tunnel`,

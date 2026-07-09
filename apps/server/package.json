@@ -1,6 +1,6 @@
 {
   "name": "@wishtunnel/server",
-  "version": "1.0.1",
+  "version": "1.0.5",
   "description": "Wishtunnel server: Fastify reverse proxy + WebSocket tunnel gateway.",
   "license": "MIT",
   "type": "module",
@@ -27,9 +27,9 @@
   },
   "dependencies": {
     "@fastify/rate-limit": "^10.1.1",
-    "@wishtunnel/protocol": "workspace:^",
-    "@wishtunnel/types": "workspace:^",
-    "@wishtunnel/utils": "workspace:^",
+    "@wishtunnel/protocol": "^1.0.4",
+    "@wishtunnel/types": "^1.0.4",
+    "@wishtunnel/utils": "^1.0.4",
     "fastify": "^5.2.0",
     "ws": "^8.18.0",
     "zod": "^3.23.8"

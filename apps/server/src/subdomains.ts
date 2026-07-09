@@ -22,6 +22,7 @@ const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export function isValidSubdomain(subdomain: string): boolean {
   return (
+    subdomain.length >= 5 &&
     SUBDOMAIN_RE.test(subdomain) &&
     !RESERVED_SUBDOMAINS.has(subdomain) &&
     !subdomain.startsWith("xn--")

@@ -222,7 +222,8 @@ export class TunnelGateway {
     if (!subdomain && message.subdomain) {
       const requested = message.subdomain.toLowerCase();
       if (!isValidSubdomain(requested)) {
-        this.registerError(ws, `subdomain "${requested}" is invalid or reserved`);
+        const reason = requested.length < 5 ? `subdomain "${requested}" must be at least 5 characters long` : `subdomain "${requested}" is invalid or reserved`;
+        this.registerError(ws, reason);
         return;
       }
       if (!this.manager.isSubdomainAvailable(requested)) {
