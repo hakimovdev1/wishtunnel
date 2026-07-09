@@ -1,0 +1,41 @@
+{
+  "name": "@wishtunnel/server",
+  "version": "1.0.0",
+  "description": "Wishtunnel server: Fastify reverse proxy + WebSocket tunnel gateway.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch --onSuccess \"node dist/index.js\"",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@fastify/rate-limit": "^10.1.1",
+    "@wishtunnel/protocol": "workspace:^",
+    "@wishtunnel/types": "workspace:^",
+    "@wishtunnel/utils": "workspace:^",
+    "fastify": "^5.2.0",
+    "ws": "^8.18.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.13",
+    "undici": "^7.2.0"
+  }
+}

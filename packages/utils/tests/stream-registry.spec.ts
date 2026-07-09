@@ -1,0 +1,89 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PassThrough } from "node:stream";
+import { StreamRegistry } from "../src/stream-registry";
+
+describe("StreamRegistry", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("writes to registered streams and ends them cleanly", () => {
+    const registry = new StreamRegistry();
+    const sink = new PassThrough();
+    const seen: Buffer[] = [];
+    sink.on("data", (d: Buffer) => seen.push(d));
+
+    registry.register("s1", sink);
+    expect(registry.write("s1", Buffer.from("abc"))).toBe(true);
+    expect(registry.end("s1")).toBe(true);
+    expect(registry.size).toBe(0);
+    expect(Buffer.concat(seen).toString()).toBe("abc");
+    expect(sink.writableEnded).toBe(true);
+  });
+
+  it("returns false for unknown streams", () => {
+    const registry = new StreamRegistry();
+    expect(registry.write("nope", Buffer.from("x"))).toBe(false);
+    expect(registry.end("nope")).toBe(false);
+    expect(registry.destroy("nope")).toBe(false);
+  });
+
+  it("destroys hung streams after the idle timeout", () => {
+    const registry = new StreamRegistry({ idleTimeoutMs: 1000 });
+    const sink = new PassThrough();
+    const reasons: string[] = [];
+    registry.register("s1", sink, (reason) => reasons.push(reason));
+
+    vi.advanceTimersByTime(999);
+    expect(registry.has("s1")).toBe(true);
+
+    vi.advanceTimersByTime(2);
+    expect(registry.has("s1")).toBe(false);
+    expect(sink.destroyed).toBe(true);
+    expect(reasons).toEqual(["timeout"]);
+  });
+
+  it("touch() resets the idle timer", () => {
+    const registry = new StreamRegistry({ idleTimeoutMs: 1000 });
+    registry.register("s1", new PassThrough());
+
+    vi.advanceTimersByTime(900);
+    registry.touch("s1");
+    vi.advanceTimersByTime(900);
+    expect(registry.has("s1")).toBe(true);
+    vi.advanceTimersByTime(200);
+    expect(registry.has("s1")).toBe(false);
+  });
+
+  it("self-cleans when the writable closes on its own", async () => {
+    vi.useRealTimers();
+    const registry = new StreamRegistry();
+    const sink = new PassThrough();
+    registry.register("s1", sink);
+
+    sink.destroy();
+    await new Promise((r) => setImmediate(r));
+    expect(registry.has("s1")).toBe(false);
+  });
+
+  it("replaces duplicate stream ids instead of leaking the old entry", () => {
+    const registry = new StreamRegistry();
+    const first = new PassThrough();
+    const second = new PassThrough();
+    registry.register("dup", first);
+    registry.register("dup", second);
+
+    expect(first.destroyed).toBe(true);
+    expect(registry.get("dup")).toBe(second);
+    expect(registry.size).toBe(1);
+  });
+
+  it("destroyAll tears down every stream", () => {
+    const registry = new StreamRegistry();
+    const sinks = [new PassThrough(), new PassThrough(), new PassThrough()];
+    sinks.forEach((s, i) => registry.register(`s${i}`, s));
+
+    registry.destroyAll(new Error("connection lost"));
+    expect(registry.size).toBe(0);
+    for (const s of sinks) expect(s.destroyed).toBe(true);
+  });
+});

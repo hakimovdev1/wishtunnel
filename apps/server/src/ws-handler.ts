@@ -1,0 +1,333 @@
+import { randomUUID } from "node:crypto";
+import type { Server as HttpServer } from "node:http";
+import { WebSocketServer, type WebSocket } from "ws";
+import {
+  MessageParser,
+  ProtocolError,
+  encodeMessage,
+  type HelloMessage,
+  type ProtocolMessage,
+  type RegisterMessage,
+} from "@wishtunnel/protocol";
+import { StreamRegistry, type Logger } from "@wishtunnel/utils";
+import { verifyHs256Jwt } from "./auth";
+import type { ServerConfig } from "./config";
+import type { ConnectionManager} from "./connection-manager";
+import { type Tunnel } from "./connection-manager";
+import { generateSubdomain, isValidSubdomain } from "./subdomains";
+import {
+  abortTunnelStreams,
+  onTunnelDataChunk,
+  onTunnelHttpResponse,
+  onTunnelStreamEnd,
+} from "./proxy";
+
+export const TUNNEL_WS_PATH = "/_tunnel";
+
+/** Handshake must complete (HELLO -> [AUTH] -> REGISTER) within this window. */
+const HANDSHAKE_TIMEOUT_MS = 10_000;
+
+interface Session {
+  socket: WebSocket;
+  hello?: HelloMessage;
+  authenticated: boolean;
+  tunnel?: Tunnel;
+  handshakeTimer?: NodeJS.Timeout;
+}
+
+export interface TunnelGatewayDeps {
+  config: ServerConfig;
+  manager: ConnectionManager;
+  log: Logger;
+}
+
+/**
+ * Accepts CLI WebSocket connections on /_tunnel, runs the registration state
+ * machine, enforces heartbeats, and dispatches multiplexed stream traffic.
+ */
+export class TunnelGateway {
+  private readonly wss: WebSocketServer;
+  private readonly parser = new MessageParser();
+  private readonly sessions = new Map<WebSocket, Session>();
+  private readonly config: ServerConfig;
+  private readonly manager: ConnectionManager;
+  private readonly log: Logger;
+  private heartbeatTimer?: NodeJS.Timeout;
+  private accepting = true;
+
+  constructor(deps: TunnelGatewayDeps) {
+    this.config = deps.config;
+    this.manager = deps.manager;
+    this.log = deps.log;
+    this.wss = new WebSocketServer({
+      noServer: true,
+      maxPayload: 1024 * 1024,
+      perMessageDeflate: false,
+    });
+  }
+
+  attach(server: HttpServer): void {
+    server.on("upgrade", (request, socket, head) => {
+      let pathname = "";
+      try {
+        pathname = new URL(request.url ?? "/", "http://placeholder").pathname;
+      } catch {
+        socket.destroy();
+        return;
+      }
+      if (pathname !== TUNNEL_WS_PATH || !this.accepting) {
+        socket.write("HTTP/1.1 404 Not Found\r\nconnection: close\r\n\r\n");
+        socket.destroy();
+        return;
+      }
+      this.wss.handleUpgrade(request, socket, head, (ws) => {
+        this.wss.emit("connection", ws, request);
+      });
+    });
+
+    this.wss.on("connection", (ws) => this.onConnection(ws));
+    this.startHeartbeat();
+  }
+
+  private onConnection(ws: WebSocket): void {
+    const session: Session = { socket: ws, authenticated: false };
+    this.sessions.set(ws, session);
+
+    session.handshakeTimer = setTimeout(() => {
+      if (!session.tunnel) {
+        this.log.warn("closing socket: handshake timeout");
+        ws.close(1008, "handshake timeout");
+      }
+    }, HANDSHAKE_TIMEOUT_MS);
+    session.handshakeTimer.unref?.();
+
+    ws.on("message", (data) => {
+      let message: ProtocolMessage;
+      try {
+        message = this.parser.parse(data);
+      } catch (err) {
+        // Malicious or corrupt payload: cut the connection immediately.
+        const reason = err instanceof ProtocolError ? err.code : "parse failure";
+        this.log.warn({ reason }, "disconnecting client: invalid payload");
+        ws.close(1008, "invalid payload");
+        return;
+      }
+      try {
+        this.dispatch(session, message);
+      } catch (err) {
+        this.log.error({ err }, "error handling tunnel message");
+        ws.close(1011, "internal error");
+      }
+    });
+
+    ws.on("pong", () => {
+      if (session.tunnel) session.tunnel.missedPongs = 0;
+    });
+
+    ws.on("close", () => this.onClose(session));
+    ws.on("error", (err) => {
+      this.log.warn({ err: err.message }, "tunnel socket error");
+    });
+  }
+
+  private dispatch(session: Session, message: ProtocolMessage): void {
+    switch (message.type) {
+      case "HELLO":
+        session.hello = message;
+        return;
+
+      case "AUTH": {
+        if (!this.config.jwtSecret) {
+          // Anonymous mode: any token is accepted but unused.
+          session.authenticated = true;
+          return;
+        }
+        const result = verifyHs256Jwt(message.token, this.config.jwtSecret);
+        if (!result.valid) {
+          this.send(session.socket, {
+            type: "REGISTER_ERROR",
+            reason: `authentication failed: ${result.reason ?? "invalid token"}`,
+          });
+          session.socket.close(1008, "authentication failed");
+          return;
+        }
+        session.authenticated = true;
+        return;
+      }
+
+      case "REGISTER":
+        this.handleRegister(session, message);
+        return;
+
+      case "HTTP_RESPONSE":
+        if (session.tunnel) onTunnelHttpResponse(session.tunnel, message, this.log);
+        return;
+
+      case "DATA_CHUNK":
+        if (session.tunnel) onTunnelDataChunk(session.tunnel, message);
+        return;
+
+      case "STREAM_END":
+        if (session.tunnel) onTunnelStreamEnd(session.tunnel, message);
+        return;
+
+      case "PING":
+        this.send(session.socket, { type: "PONG", ts: message.ts });
+        return;
+
+      case "PONG":
+        if (session.tunnel) session.tunnel.missedPongs = 0;
+        return;
+
+      // Client-only messages have no business arriving here; a well-behaved
+      // peer never sends them, so treat them as protocol violations.
+      case "REGISTER_SUCCESS":
+      case "REGISTER_ERROR":
+      case "HTTP_REQUEST":
+      case "DISCONNECT":
+        this.log.warn({ type: message.type }, "unexpected message direction");
+        session.socket.close(1008, "unexpected message");
+        return;
+    }
+  }
+
+  private handleRegister(session: Session, message: RegisterMessage): void {
+    const ws = session.socket;
+
+    if (!session.hello) {
+      this.registerError(ws, "REGISTER before HELLO");
+      return;
+    }
+    if (session.tunnel) {
+      this.registerError(ws, "already registered");
+      return;
+    }
+    if (this.config.jwtSecret && !session.authenticated) {
+      this.registerError(ws, "authentication required");
+      return;
+    }
+    if (!this.accepting) {
+      this.registerError(ws, "server is shutting down");
+      return;
+    }
+
+    let subdomain: string | undefined;
+
+    // 1. A reconnecting client reclaims its reserved subdomain.
+    if (message.tunnelId) {
+      subdomain = this.manager.claimReservation(message.tunnelId);
+    }
+
+    // 2. Otherwise honor an explicit request if valid and free.
+    if (!subdomain && message.subdomain) {
+      const requested = message.subdomain.toLowerCase();
+      if (!isValidSubdomain(requested)) {
+        this.registerError(ws, `subdomain "${requested}" is invalid or reserved`);
+        return;
+      }
+      if (!this.manager.isSubdomainAvailable(requested)) {
+        this.registerError(ws, `subdomain "${requested}" is already in use`);
+        return;
+      }
+      subdomain = requested;
+    }
+
+    // 3. Fall back to a generated name.
+    if (!subdomain) {
+      do {
+        subdomain = generateSubdomain();
+      } while (!this.manager.isSubdomainAvailable(subdomain));
+    }
+
+    const tunnelId = message.tunnelId ?? randomUUID();
+    const tunnel: Tunnel = {
+      tunnelId,
+      subdomain,
+      url: `${this.config.publicScheme}://${subdomain}.${this.config.domain}`,
+      protocol: session.hello.protocol,
+      socket: ws,
+      responses: new StreamRegistry({ idleTimeoutMs: this.config.streamIdleTimeoutMs }),
+      pending: new Map(),
+      missedPongs: 0,
+    };
+
+    session.tunnel = tunnel;
+    if (session.handshakeTimer) clearTimeout(session.handshakeTimer);
+    this.manager.register(tunnel);
+
+    this.send(ws, {
+      type: "REGISTER_SUCCESS",
+      tunnelId,
+      subdomain,
+      url: tunnel.url,
+    });
+  }
+
+  private registerError(ws: WebSocket, reason: string): void {
+    this.send(ws, { type: "REGISTER_ERROR", reason });
+    ws.close(1008, reason.slice(0, 120));
+  }
+
+  private onClose(session: Session): void {
+    if (session.handshakeTimer) clearTimeout(session.handshakeTimer);
+    this.sessions.delete(session.socket);
+    const tunnel = session.tunnel;
+    if (!tunnel) return;
+    abortTunnelStreams(tunnel);
+    // Keep the subdomain reserved so the client can resume after a blip —
+    // unless we are shutting down for good.
+    this.manager.unregister(tunnel, { reserve: this.accepting });
+  }
+
+  /**
+   * Strict heartbeat: ping every interval, terminate after 2 missed pongs.
+   */
+  private startHeartbeat(): void {
+    this.heartbeatTimer = setInterval(() => {
+      for (const tunnel of this.manager.all()) {
+        if (tunnel.missedPongs >= 2) {
+          this.log.warn(
+            { tunnelId: tunnel.tunnelId, subdomain: tunnel.subdomain },
+            "terminating tunnel: missed heartbeats",
+          );
+          tunnel.socket.terminate();
+          continue;
+        }
+        tunnel.missedPongs += 1;
+        tunnel.socket.ping();
+      }
+    }, this.config.heartbeatIntervalMs);
+    this.heartbeatTimer.unref?.();
+  }
+
+  /** Phase 1 of graceful shutdown: refuse new tunnels and registrations. */
+  stopAccepting(): void {
+    this.accepting = false;
+  }
+
+  /** Phase 2: notify every CLI and close all sockets. */
+  async shutdown(reason: string): Promise<void> {
+    this.stopAccepting();
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+
+    for (const tunnel of this.manager.all()) {
+      this.send(tunnel.socket, { type: "DISCONNECT", reason });
+      tunnel.socket.close(1001, "server shutting down");
+    }
+
+    await new Promise<void>((resolve) => {
+      this.wss.close(() => resolve());
+    });
+
+    // Anything still lingering gets terminated hard.
+    for (const session of this.sessions.values()) {
+      session.socket.terminate();
+    }
+    this.sessions.clear();
+  }
+
+  private send(ws: WebSocket, message: ProtocolMessage): void {
+    if (ws.readyState !== ws.OPEN) return;
+    ws.send(encodeMessage(message));
+  }
+}
