@@ -8,4 +8,5 @@ export default defineConfig({
   clean: true,
   target: "es2023",
   platform: "node",
+  noExternal: ["@wishtunnel/protocol", "@wishtunnel/types", "@wishtunnel/utils"],
 });

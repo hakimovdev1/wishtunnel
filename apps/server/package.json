@@ -27,9 +27,9 @@
   },
   "dependencies": {
     "@fastify/rate-limit": "^10.1.1",
-    "@wishtunnel/protocol": "^1.0.4",
-    "@wishtunnel/types": "^1.0.4",
-    "@wishtunnel/utils": "^1.0.4",
+    "@wishtunnel/protocol": "^1.0.5",
+    "@wishtunnel/types": "^1.0.5",
+    "@wishtunnel/utils": "^1.0.5",
     "fastify": "^5.2.0",
     "ws": "^8.18.0",
     "zod": "^3.23.8"
