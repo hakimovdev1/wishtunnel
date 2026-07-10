@@ -6,6 +6,7 @@ export async function runAuth(tokenArg: string | undefined): Promise<void> {
   let token = tokenArg?.trim();
 
   if (!token) {
+    console.log(`Get a token from our Telegram bot: ${chalk.cyan("https://t.me/wishtunnel_bot")}`);
     token = (
       await password({
         message: "Paste your wishtunnel auth token:",

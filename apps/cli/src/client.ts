@@ -95,6 +95,7 @@ export class TunnelClient extends EventEmitter<TunnelClientEvents> {
   private ws?: WebSocket;
   private tunnelId?: string;
   private stopped = false;
+  private closedEmitted = false;
   private reconnectAttempt = 0;
   private reconnectTimer?: NodeJS.Timeout;
   private livenessTimer?: NodeJS.Timeout;
@@ -108,6 +109,7 @@ export class TunnelClient extends EventEmitter<TunnelClientEvents> {
 
   start(): void {
     this.stopped = false;
+    this.closedEmitted = false;
     this.connect();
   }
 
@@ -125,6 +127,12 @@ export class TunnelClient extends EventEmitter<TunnelClientEvents> {
     } else {
       this.ws?.terminate();
     }
+    this.emitClosed();
+  }
+
+  private emitClosed(): void {
+    if (this.closedEmitted) return;
+    this.closedEmitted = true;
     this.emit("closed");
   }
 
@@ -239,7 +247,7 @@ export class TunnelClient extends EventEmitter<TunnelClientEvents> {
         this.stopped = true;
         this.emit("error", new Error(`registration failed: ${message.reason}`));
         this.ws?.close(1000);
-        this.emit("closed");
+        this.emitClosed();
         return;
 
       case "HTTP_REQUEST":

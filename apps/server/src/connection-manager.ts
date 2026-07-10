@@ -96,12 +96,17 @@ export class ConnectionManager {
     return this.reservations.get(tunnelId)?.subdomain;
   }
 
-  isSubdomainAvailable(subdomain: string): boolean {
-    if (this.bySubdomain.has(subdomain)) return false;
+  /** Whether a subdomain is free, actively tunneled, or held for a reconnect. */
+  subdomainState(subdomain: string): "free" | "active" | "reserved" {
+    if (this.bySubdomain.has(subdomain)) return "active";
     for (const reservation of this.reservations.values()) {
-      if (reservation.subdomain === subdomain) return false;
+      if (reservation.subdomain === subdomain) return "reserved";
     }
-    return true;
+    return "free";
+  }
+
+  isSubdomainAvailable(subdomain: string): boolean {
+    return this.subdomainState(subdomain) === "free";
   }
 
   getBySubdomain(subdomain: string): Tunnel | undefined {

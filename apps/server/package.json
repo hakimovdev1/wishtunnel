@@ -1,6 +1,6 @@
 {
   "name": "@wishtunnel/server",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Wishtunnel server: Fastify reverse proxy + WebSocket tunnel gateway.",
   "license": "MIT",
   "type": "module",

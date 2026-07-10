@@ -228,6 +228,40 @@ describe("wishtunnel end-to-end", () => {
     await shortClient.stop();
   });
 
+  it("frees the subdomain immediately after a clean client stop (Ctrl+C)", async () => {
+    const first = new TunnelClient({
+      serverUrl: `ws://127.0.0.1:${serverPort}/_tunnel`,
+      localPort,
+      subdomain: "handover",
+      protocol: "http",
+    });
+    await new Promise<void>((resolve, reject) => {
+      first.once("connected", () => resolve());
+      first.once("error", reject);
+      first.start();
+    });
+
+    // Clean stop = close code 1000: no reconnect reservation may linger.
+    await first.stop();
+
+    const second = new TunnelClient({
+      serverUrl: `ws://127.0.0.1:${serverPort}/_tunnel`,
+      localPort,
+      subdomain: "handover",
+      protocol: "http",
+    });
+    const info = await new Promise<TunnelInfo>((resolve, reject) => {
+      second.once("connected", (i) => resolve(i));
+      second.once("error", reject);
+      second.start();
+    });
+    expect(info.subdomain).toBe("handover");
+
+    const res = await edgeRequest("/hello", {}, `handover.${TEST_DOMAIN}`);
+    expect(res.status).toBe(200);
+    await second.stop();
+  });
+
   it("rejects duplicate subdomains", async () => {
     const dup = new TunnelClient({
       serverUrl: `ws://127.0.0.1:${serverPort}/_tunnel`,

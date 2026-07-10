@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { IncomingHttpHeaders } from "node:http";
+import type { IncomingHttpHeaders, ServerResponse } from "node:http";
 import {
   encodeMessage,
   type DataChunkMessage,
@@ -187,18 +187,28 @@ function sendToTunnel(
   return true;
 }
 
+/** Write an error response without ever throwing on a dead/half-sent socket. */
+function safeErrorResponse(response: ServerResponse, status: number, message: string): void {
+  try {
+    if (response.destroyed || response.writableEnded) return;
+    if (response.headersSent) {
+      response.destroy();
+      return;
+    }
+    response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify({ error: message }));
+  } catch {
+    response.destroy();
+  }
+}
+
 /** Fail a request that has not produced headers yet. No-op afterwards. */
 function failPending(tunnel: Tunnel, streamId: string, status: number, message: string): void {
   const pending = tunnel.pending.get(streamId);
   if (!pending) return;
   clearTimeout(pending.headerTimer);
   tunnel.pending.delete(streamId);
-  if (!pending.headersSent && !pending.response.headersSent) {
-    pending.response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
-    pending.response.end(JSON.stringify({ error: message }));
-  } else {
-    pending.response.destroy();
-  }
+  safeErrorResponse(pending.response, status, message);
   sendToTunnel(tunnel, { type: "STREAM_END", streamId, error: true });
 }
 
@@ -218,7 +228,16 @@ export function onTunnelHttpResponse(
 
   if (pending.response.headersSent || pending.response.destroyed) return;
   pending.headersSent = true;
-  pending.response.writeHead(message.status, sanitizeResponseHeaders(message.headers));
+  try {
+    pending.response.writeHead(message.status, sanitizeResponseHeaders(message.headers));
+  } catch (err) {
+    // A local service can emit header values Node refuses to serialize.
+    // That must fail only THIS stream, never the whole tunnel socket.
+    log.warn({ streamId: message.streamId, err }, "invalid response headers from tunnel");
+    safeErrorResponse(pending.response, 502, "Tunnel returned invalid response headers");
+    sendToTunnel(tunnel, { type: "STREAM_END", streamId: message.streamId, error: true });
+    return;
+  }
 
   // Hand the response socket to the registry so a hung CLI cannot leak it.
   tunnel.responses.register(message.streamId, pending.response);
@@ -261,12 +280,7 @@ export function onTunnelStreamEnd(tunnel: Tunnel, message: StreamEndMessage): vo
 export function abortTunnelStreams(tunnel: Tunnel): void {
   for (const [streamId, pending] of tunnel.pending) {
     clearTimeout(pending.headerTimer);
-    if (!pending.headersSent && !pending.response.headersSent) {
-      pending.response.writeHead(502, { "content-type": "application/json; charset=utf-8" });
-      pending.response.end(JSON.stringify({ error: "Tunnel connection lost" }));
-    } else {
-      pending.response.destroy();
-    }
+    safeErrorResponse(pending.response, 502, "Tunnel connection lost");
     tunnel.pending.delete(streamId);
   }
   tunnel.responses.destroyAll(new Error("tunnel connection lost"));

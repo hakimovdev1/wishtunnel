@@ -124,7 +124,7 @@ export class TunnelGateway {
       if (session.tunnel) session.tunnel.missedPongs = 0;
     });
 
-    ws.on("close", () => this.onClose(session));
+    ws.on("close", (code) => this.onClose(session, code));
     ws.on("error", (err) => {
       this.log.warn({ err: err.message }, "tunnel socket error");
     });
@@ -226,8 +226,16 @@ export class TunnelGateway {
         this.registerError(ws, reason);
         return;
       }
-      if (!this.manager.isSubdomainAvailable(requested)) {
+      const state = this.manager.subdomainState(requested);
+      if (state === "active") {
         this.registerError(ws, `subdomain "${requested}" is already in use`);
+        return;
+      }
+      if (state === "reserved") {
+        this.registerError(
+          ws,
+          `subdomain "${requested}" is held for a recently disconnected tunnel; try again in a minute`,
+        );
         return;
       }
       subdomain = requested;
@@ -269,15 +277,17 @@ export class TunnelGateway {
     ws.close(1008, reason.slice(0, 120));
   }
 
-  private onClose(session: Session): void {
+  private onClose(session: Session, code: number): void {
     if (session.handshakeTimer) clearTimeout(session.handshakeTimer);
     this.sessions.delete(session.socket);
     const tunnel = session.tunnel;
     if (!tunnel) return;
     abortTunnelStreams(tunnel);
-    // Keep the subdomain reserved so the client can resume after a blip —
-    // unless we are shutting down for good.
-    this.manager.unregister(tunnel, { reserve: this.accepting });
+    // Reserve the subdomain only for *abnormal* disconnects (network blip,
+    // crash) so the same client can resume. A clean close (1000/1001 — the
+    // user hit Ctrl+C) frees the subdomain immediately for everyone else.
+    const cleanClose = code === 1000 || code === 1001;
+    this.manager.unregister(tunnel, { reserve: this.accepting && !cleanClose });
   }
 
   /**

@@ -1,6 +1,6 @@
 {
   "name": "@wishtunnel/utils",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Wishtunnel shared utilities: structured logging, WebSocket stream pumping with backpressure, and stream registries.",
   "license": "MIT",
   "type": "module",
