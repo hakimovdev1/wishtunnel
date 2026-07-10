@@ -86,4 +86,40 @@ describe("StreamRegistry", () => {
     expect(registry.size).toBe(0);
     for (const s of sinks) expect(s.destroyed).toBe(true);
   });
+
+  it("reports registered ids and resolves writables", () => {
+    const registry = new StreamRegistry();
+    const sink = new PassThrough();
+    registry.register("s1", sink);
+    registry.register("s2", new PassThrough());
+
+    expect(registry.ids().sort()).toEqual(["s1", "s2"]);
+    expect(registry.get("s1")).toBe(sink);
+    expect(registry.get("ghost")).toBeUndefined();
+    expect(registry.has("ghost")).toBe(false);
+  });
+
+  it("notifies onRemoved with the matching reason", () => {
+    const registry = new StreamRegistry();
+    const reasons: string[] = [];
+
+    registry.register("ended", new PassThrough(), (r) => reasons.push(`ended:${r}`));
+    registry.register("killed", new PassThrough(), (r) => reasons.push(`killed:${r}`));
+    registry.end("ended");
+    registry.destroy("killed");
+
+    expect(reasons).toContain("ended:ended");
+    expect(reasons).toContain("killed:destroyed");
+  });
+
+  it("touch() on an unknown stream is a safe no-op", () => {
+    const registry = new StreamRegistry();
+    expect(() => registry.touch("ghost")).not.toThrow();
+  });
+
+  it("a destroy-driven teardown never throws even without error listeners", () => {
+    const registry = new StreamRegistry();
+    registry.register("s1", new PassThrough());
+    expect(() => registry.destroy("s1", new Error("boom"))).not.toThrow();
+  });
 });

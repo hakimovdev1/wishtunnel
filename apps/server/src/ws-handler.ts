@@ -10,7 +10,7 @@ import {
   type RegisterMessage,
 } from "@wishtunnel/protocol";
 import { StreamRegistry, type Logger } from "@wishtunnel/utils";
-import { verifyHs256Jwt } from "./auth";
+import { verifyHs256Jwt, type JwtClaims } from "./auth";
 import type { ServerConfig } from "./config";
 import type { ConnectionManager} from "./connection-manager";
 import { type Tunnel } from "./connection-manager";
@@ -24,6 +24,9 @@ import {
 
 export const TUNNEL_WS_PATH = "/_tunnel";
 
+/** Where users are sent to obtain a personal auth token. */
+export const TOKEN_HELP_URL = "https://t.me/wishtunnel_bot";
+
 /** Handshake must complete (HELLO -> [AUTH] -> REGISTER) within this window. */
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 
@@ -31,6 +34,8 @@ interface Session {
   socket: WebSocket;
   hello?: HelloMessage;
   authenticated: boolean;
+  /** Verified JWT claims when the server runs in authenticated mode. */
+  claims?: JwtClaims;
   tunnel?: Tunnel;
   handshakeTimer?: NodeJS.Timeout;
 }
@@ -142,16 +147,26 @@ export class TunnelGateway {
           session.authenticated = true;
           return;
         }
-        const result = verifyHs256Jwt(message.token, this.config.jwtSecret);
+        const result = verifyHs256Jwt(message.token, this.config.jwtSecret, {
+          issuer: this.config.jwtIssuer,
+          audience: this.config.jwtAudience,
+          clockToleranceSec: this.config.jwtClockToleranceSec,
+        });
         if (!result.valid) {
+          this.log.warn({ reason: result.reason }, "rejected AUTH token");
           this.send(session.socket, {
             type: "REGISTER_ERROR",
-            reason: `authentication failed: ${result.reason ?? "invalid token"}, you can get your token from http://t.me/wishtunnel_bot`,
+            reason: `authentication failed: ${result.reason}, you can get your token from ${TOKEN_HELP_URL}`,
           });
-          session.socket.close(1008, "authentication failed | you can get your token from http://t.me/wishtunnel_bot");
+          session.socket.close(1008, "authentication failed");
           return;
         }
         session.authenticated = true;
+        session.claims = result.payload;
+        this.log.info(
+          { sub: result.payload.sub, plan: result.payload.plan, jti: result.payload.jti },
+          "client authenticated",
+        );
         return;
       }
 
@@ -203,7 +218,7 @@ export class TunnelGateway {
       return;
     }
     if (this.config.jwtSecret && !session.authenticated) {
-      this.registerError(ws, "authentication required | you can get your token from http://t.me/wishtunnel_bot");
+      this.registerError(ws, `authentication required, get your token from ${TOKEN_HELP_URL}`);
       return;
     }
     if (!this.accepting) {

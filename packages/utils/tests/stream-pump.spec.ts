@@ -137,4 +137,63 @@ describe("pumpStreamToWebSocket", () => {
       pumpStreamToWebSocket(manualReadable(), ws, randomUUID()),
     ).rejects.toMatchObject({ code: "WS_CLOSED" });
   });
+
+  it("sends only STREAM_END for an empty source", async () => {
+    const ws = new MockWebSocket();
+    const streamId = randomUUID();
+    await pumpStreamToWebSocket(Readable.from([]), ws, streamId);
+    expect(ws.frames).toEqual([{ type: "STREAM_END", streamId, error: false }]);
+  });
+
+  it("suppresses STREAM_END when endOnFinish is false", async () => {
+    const ws = new MockWebSocket();
+    await pumpStreamToWebSocket(Readable.from([Buffer.from("x")]), ws, randomUUID(), {
+      endOnFinish: false,
+    });
+    expect(ws.frames.every((f) => f.type === "DATA_CHUNK")).toBe(true);
+  });
+
+  it("honors a custom chunkSize below the protocol cap", async () => {
+    const ws = new MockWebSocket();
+    const payload = Buffer.alloc(1000, 3);
+    await pumpStreamToWebSocket(Readable.from([payload]), ws, randomUUID(), { chunkSize: 256 });
+
+    const chunks = ws.frames.filter((f) => f.type === "DATA_CHUNK");
+    expect(chunks.length).toBe(Math.ceil(1000 / 256));
+    for (const c of chunks) {
+      expect(Buffer.from((c as { chunk: string }).chunk, "base64").length).toBeLessThanOrEqual(
+        256,
+      );
+    }
+  });
+
+  it("clamps an oversized chunkSize down to MAX_CHUNK_SIZE", async () => {
+    const ws = new MockWebSocket();
+    const payload = Buffer.alloc(MAX_CHUNK_SIZE + 1, 5);
+    await pumpStreamToWebSocket(Readable.from([payload]), ws, randomUUID(), {
+      chunkSize: MAX_CHUNK_SIZE * 10,
+    });
+
+    const chunks = ws.frames.filter((f) => f.type === "DATA_CHUNK");
+    expect(chunks.length).toBe(2);
+  });
+
+  it("accepts a stream that is exactly maxBytes long", async () => {
+    const ws = new MockWebSocket();
+    await expect(
+      pumpStreamToWebSocket(Readable.from([Buffer.alloc(10)]), ws, randomUUID(), {
+        maxBytes: 10,
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("string chunks are transported byte-identically", async () => {
+    const ws = new MockWebSocket();
+    await pumpStreamToWebSocket(Readable.from(["héllo wörld"]), ws, randomUUID());
+    const chunks = ws.frames.filter((f) => f.type === "DATA_CHUNK");
+    const reassembled = Buffer.concat(
+      chunks.map((c) => Buffer.from((c as { chunk: string }).chunk, "base64")),
+    );
+    expect(reassembled.toString("utf8")).toBe("héllo wörld");
+  });
 });

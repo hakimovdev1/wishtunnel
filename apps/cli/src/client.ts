@@ -189,10 +189,12 @@ export class TunnelClient extends EventEmitter<TunnelClientEvents> {
 
   private scheduleReconnect(): void {
     this.reconnectAttempt += 1;
-    const delayMs = Math.min(
+    const backoff = Math.min(
       BASE_RECONNECT_DELAY_MS * 2 ** (this.reconnectAttempt - 1),
       MAX_RECONNECT_DELAY_MS,
     );
+    // ±25% jitter so a fleet of clients doesn't stampede a restarting server.
+    const delayMs = Math.round(backoff * (0.75 + Math.random() * 0.5));
     this.emit("reconnecting", this.reconnectAttempt, delayMs);
     this.reconnectTimer = setTimeout(() => this.connect(), delayMs);
   }

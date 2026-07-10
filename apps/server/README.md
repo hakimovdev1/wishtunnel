@@ -21,6 +21,9 @@ pnpm --filter @wishtunnel/server build && node apps/server/dist/index.js
 | `DOMAIN` | `wishtunnel.local` | Apex domain; tunnels live at `<sub>.$DOMAIN` |
 | `PUBLIC_SCHEME` | `https` | Scheme used in public tunnel URLs (TLS terminates at nginx) |
 | `JWT_SECRET` | *(unset)* | If set, clients must AUTH with a valid HS256 JWT; unset = anonymous tunnels |
+| `JWT_ISSUER` | *(unset)* | If set, the token's `iss` claim must match exactly |
+| `JWT_AUDIENCE` | *(unset)* | If set, the token's `aud` claim must match (or include) this value |
+| `JWT_CLOCK_TOLERANCE_SEC` | `30` | Allowed clock skew when validating `exp` / `nbf` |
 | `MAX_BODY_BYTES` | `67108864` | Per-request body cap (64 MiB) |
 | `RATE_LIMIT_MAX` | `100` | Requests per window per tunnel |
 | `RATE_LIMIT_WINDOW_MS` | `1000` | Rate limit window |

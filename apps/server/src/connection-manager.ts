@@ -43,6 +43,8 @@ export class ConnectionManager {
   private readonly bySubdomain = new Map<string, Tunnel>();
   private readonly byTunnelId = new Map<string, Tunnel>();
   private readonly reservations = new Map<string, Reservation>();
+  /** Reverse index: reserved subdomain -> tunnelId, for O(1) availability checks. */
+  private readonly reservedSubdomains = new Map<string, string>();
 
   constructor(
     private readonly log: Logger,
@@ -51,11 +53,7 @@ export class ConnectionManager {
 
   register(tunnel: Tunnel): void {
     // Reclaiming a reservation consumes it.
-    const reservation = this.reservations.get(tunnel.tunnelId);
-    if (reservation) {
-      clearTimeout(reservation.timer);
-      this.reservations.delete(tunnel.tunnelId);
-    }
+    this.releaseReservation(tunnel.tunnelId);
     this.bySubdomain.set(tunnel.subdomain, tunnel);
     this.byTunnelId.set(tunnel.tunnelId, tunnel);
     this.log.info(
@@ -82,13 +80,24 @@ export class ConnectionManager {
 
   /** Hold a subdomain for a disconnected tunnel for the reconnect window. */
   private reserve(tunnelId: string, subdomain: string): void {
-    const existing = this.reservations.get(tunnelId);
-    if (existing) clearTimeout(existing.timer);
+    this.releaseReservation(tunnelId);
     const timer = setTimeout(() => {
-      this.reservations.delete(tunnelId);
+      this.releaseReservation(tunnelId);
     }, this.reconnectGraceMs);
     timer.unref?.();
     this.reservations.set(tunnelId, { subdomain, timer });
+    this.reservedSubdomains.set(subdomain, tunnelId);
+  }
+
+  /** Drop a reservation (expired, reclaimed, or superseded). */
+  private releaseReservation(tunnelId: string): void {
+    const reservation = this.reservations.get(tunnelId);
+    if (!reservation) return;
+    clearTimeout(reservation.timer);
+    this.reservations.delete(tunnelId);
+    if (this.reservedSubdomains.get(reservation.subdomain) === tunnelId) {
+      this.reservedSubdomains.delete(reservation.subdomain);
+    }
   }
 
   /** Returns the reserved subdomain for a reconnecting tunnelId, if any. */
@@ -99,9 +108,7 @@ export class ConnectionManager {
   /** Whether a subdomain is free, actively tunneled, or held for a reconnect. */
   subdomainState(subdomain: string): "free" | "active" | "reserved" {
     if (this.bySubdomain.has(subdomain)) return "active";
-    for (const reservation of this.reservations.values()) {
-      if (reservation.subdomain === subdomain) return "reserved";
-    }
+    if (this.reservedSubdomains.has(subdomain)) return "reserved";
     return "free";
   }
 
@@ -139,6 +146,7 @@ export class ConnectionManager {
       clearTimeout(reservation.timer);
     }
     this.reservations.clear();
+    this.reservedSubdomains.clear();
     this.bySubdomain.clear();
     this.byTunnelId.clear();
   }

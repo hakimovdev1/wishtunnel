@@ -189,6 +189,25 @@ describe("wishtunnel end-to-end", () => {
     expect(json.tunnels).toBe(1);
   });
 
+  it("serves an HTML landing page to browsers on the apex domain", async () => {
+    const res = await edgeRequest("/", { headers: { accept: "text/html,*/*;q=0.8" } }, TEST_DOMAIN);
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toContain("text/html");
+    expect(res.body.toString()).toContain("Secure tunnels to localhost");
+  });
+
+  it("serves an HTML offline page to browsers hitting a dead tunnel", async () => {
+    const res = await edgeRequest(
+      "/",
+      { headers: { accept: "text/html" } },
+      `ghost.${TEST_DOMAIN}`,
+    );
+    expect(res.status).toBe(404);
+    expect(res.headers["content-type"]).toContain("text/html");
+    expect(res.body.toString()).toContain("Tunnel offline");
+    expect(res.body.toString()).toContain("ghost");
+  });
+
   it("returns 502 when the local service is down", async () => {
     // A second tunnel pointing at a dead port.
     const deadClient = new TunnelClient({

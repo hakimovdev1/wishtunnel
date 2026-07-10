@@ -9,6 +9,12 @@ const envSchema = z.object({
   PUBLIC_SCHEME: z.enum(["http", "https"]).default("https"),
   /** When set, clients must present a valid HS256 JWT via AUTH. */
   JWT_SECRET: z.string().min(16).optional(),
+  /** When set, the token's `iss` claim must match exactly. */
+  JWT_ISSUER: z.string().min(1).optional(),
+  /** When set, the token's `aud` claim must match (or include) this value. */
+  JWT_AUDIENCE: z.string().min(1).optional(),
+  /** Allowed clock skew when validating `exp` / `nbf`, in seconds. */
+  JWT_CLOCK_TOLERANCE_SEC: z.coerce.number().int().min(0).default(30),
   MAX_BODY_BYTES: z.coerce.number().int().positive().default(64 * 1024 * 1024),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(1_000),
@@ -29,6 +35,9 @@ export interface ServerConfig {
   domain: string;
   publicScheme: "http" | "https";
   jwtSecret?: string;
+  jwtIssuer?: string;
+  jwtAudience?: string;
+  jwtClockToleranceSec: number;
   maxBodyBytes: number;
   rateLimitMax: number;
   rateLimitWindowMs: number;
@@ -58,6 +67,9 @@ export function loadConfig(
     domain: e.DOMAIN,
     publicScheme: e.PUBLIC_SCHEME,
     jwtSecret: e.JWT_SECRET,
+    jwtIssuer: e.JWT_ISSUER,
+    jwtAudience: e.JWT_AUDIENCE,
+    jwtClockToleranceSec: e.JWT_CLOCK_TOLERANCE_SEC,
     maxBodyBytes: e.MAX_BODY_BYTES,
     rateLimitMax: e.RATE_LIMIT_MAX,
     rateLimitWindowMs: e.RATE_LIMIT_WINDOW_MS,

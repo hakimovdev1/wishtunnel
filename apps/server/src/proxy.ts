@@ -5,12 +5,14 @@ import {
   encodeMessage,
   type DataChunkMessage,
   type HttpResponseMessage,
+  type ProtocolMessage,
   type StreamEndMessage,
   type WireHeaders,
 } from "@wishtunnel/protocol";
 import { pumpStreamToWebSocket, PumpError, type Logger } from "@wishtunnel/utils";
 import type { ServerConfig } from "./config";
 import type { ConnectionManager, PendingHttpRequest, Tunnel } from "./connection-manager";
+import { prefersHtml, renderLandingPage, renderTunnelOfflinePage } from "./pages";
 import { extractSubdomain } from "./subdomains";
 
 /** Hop-by-hop headers never forwarded through the tunnel in either direction. */
@@ -58,6 +60,13 @@ function respondJson(reply: FastifyReply, status: number, body: Record<string, u
     .send(JSON.stringify(body));
 }
 
+function respondHtml(reply: FastifyReply, status: number, html: string): void {
+  void reply
+    .status(status)
+    .header("content-type", "text/html; charset=utf-8")
+    .send(html);
+}
+
 /**
  * The wildcard reverse-proxy handler. Resolves the tunnel from the Host
  * header, multiplexes the request onto the tunnel's WebSocket and streams
@@ -84,6 +93,8 @@ export async function handleProxyRequest(
         tunnels: manager.tunnelCount,
         activeStreams: manager.activeStreamCount,
       });
+    } else if (prefersHtml(request.headers.accept)) {
+      respondHtml(reply, request.url === "/" ? 200 : 404, renderLandingPage(config.domain));
     } else {
       respondJson(reply, 404, {
         error: "No tunnel specified",
@@ -95,7 +106,11 @@ export async function handleProxyRequest(
 
   const tunnel = manager.getBySubdomain(subdomain);
   if (!tunnel || tunnel.socket.readyState !== tunnel.socket.OPEN) {
-    respondJson(reply, 404, { error: "Tunnel not active", subdomain });
+    if (prefersHtml(request.headers.accept)) {
+      respondHtml(reply, 404, renderTunnelOfflinePage(subdomain));
+    } else {
+      respondJson(reply, 404, { error: "Tunnel not active", subdomain });
+    }
     return;
   }
 
@@ -174,16 +189,9 @@ export async function handleProxyRequest(
   }
 }
 
-function sendToTunnel(
-  tunnel: Tunnel,
-  message:
-    | HttpResponseMessage
-    | DataChunkMessage
-    | StreamEndMessage
-    | { type: "HTTP_REQUEST"; streamId: string; method: string; path: string; headers: WireHeaders; query: string },
-): boolean {
+function sendToTunnel(tunnel: Tunnel, message: ProtocolMessage): boolean {
   if (tunnel.socket.readyState !== tunnel.socket.OPEN) return false;
-  tunnel.socket.send(encodeMessage(message as Parameters<typeof encodeMessage>[0]));
+  tunnel.socket.send(encodeMessage(message));
   return true;
 }
 

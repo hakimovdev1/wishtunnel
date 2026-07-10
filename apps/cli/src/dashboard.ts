@@ -19,12 +19,16 @@ export class Dashboard {
   private info?: TunnelInfo;
   private forwardingTarget = "";
   private renderTimer?: NodeJS.Timeout;
+  private startedAt = 0;
+  private totalRequests = 0;
+  private totalDurationMs = 0;
   private readonly isTty = process.stdout.isTTY === true;
 
   start(info: TunnelInfo, forwardingTarget: string): void {
     this.info = info;
     this.forwardingTarget = forwardingTarget;
     this.status = "online";
+    if (this.startedAt === 0) this.startedAt = Date.now();
     this.render(true);
   }
 
@@ -35,6 +39,8 @@ export class Dashboard {
   }
 
   addRequest(entry: RequestLogEntry): void {
+    this.totalRequests += 1;
+    this.totalDurationMs += entry.durationMs;
     this.entries.unshift(entry);
     if (this.entries.length > MAX_ROWS) this.entries.length = MAX_ROWS;
     if (this.isTty) {
@@ -94,6 +100,14 @@ export class Dashboard {
       );
       out.push(`  ${chalk.dim("Tunnel ID:")}   ${chalk.dim(this.info.tunnelId)}`);
     }
+    out.push(`  ${chalk.dim("Uptime:")}      ${formatUptime(Date.now() - this.startedAt)}`);
+    out.push(
+      `  ${chalk.dim("Requests:")}    ${this.totalRequests}${
+        this.totalRequests > 0
+          ? chalk.dim(` (avg ${Math.round(this.totalDurationMs / this.totalRequests)} ms)`)
+          : ""
+      }`,
+    );
     out.push("");
     out.push(chalk.bold(`  Connections ${chalk.dim(`(last ${MAX_ROWS})`)}`));
 
@@ -123,6 +137,15 @@ export class Dashboard {
     process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
     process.stdout.write(`${out.join("\n")}\n`);
   }
+}
+
+/** `3661000` -> `1h 1m 1s`; hours are omitted until the first full hour. */
+export function formatUptime(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return hours > 0 ? `${hours}h ${minutes}m ${seconds}s` : `${minutes}m ${seconds}s`;
 }
 
 function colorMethod(method: string): string {

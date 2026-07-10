@@ -33,19 +33,21 @@ importers:
         specifier: ^3.2.0
         version: 3.2.7(@types/node@22.20.1)(yaml@2.9.0)
 
+  apps/bot: {}
+
   apps/cli:
     dependencies:
       '@inquirer/prompts':
         specifier: ^7.2.0
         version: 7.10.1(@types/node@24.13.3)
       '@wishtunnel/protocol':
-        specifier: workspace:^
+        specifier: ^1.0.7
         version: link:../../packages/protocol
       '@wishtunnel/types':
-        specifier: workspace:^
+        specifier: ^1.0.7
         version: link:../../packages/types
       '@wishtunnel/utils':
-        specifier: workspace:^
+        specifier: ^1.0.7
         version: link:../../packages/utils
       chalk:
         specifier: ^5.3.0
@@ -79,13 +81,13 @@ importers:
         specifier: ^10.1.1
         version: 10.3.0
       '@wishtunnel/protocol':
-        specifier: workspace:^
+        specifier: ^1.0.7
         version: link:../../packages/protocol
       '@wishtunnel/types':
-        specifier: workspace:^
+        specifier: ^1.0.7
         version: link:../../packages/types
       '@wishtunnel/utils':
-        specifier: workspace:^
+        specifier: ^1.0.7
         version: link:../../packages/utils
       fastify:
         specifier: ^5.2.0
@@ -113,13 +115,13 @@ importers:
   packages/types:
     dependencies:
       '@wishtunnel/protocol':
-        specifier: workspace:^
+        specifier: ^1.0.7
         version: link:../protocol
 
   packages/utils:
     dependencies:
       '@wishtunnel/protocol':
-        specifier: workspace:^
+        specifier: ^1.0.7
         version: link:../protocol
       pino:
         specifier: ^9.5.0

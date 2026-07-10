@@ -9,13 +9,19 @@
  *   JWT_SECRET       Must match the wishtunnel server's JWT_SECRET (required)
  *   TOKEN_TTL_DAYS   Token lifetime in days (default 90)
  *   COOLDOWN_MS      Min interval between tokens per user (default 60000)
+ *   TOKEN_ISSUER     `iss` claim (default wishtunnel-auth); pair with the
+ *                    server's JWT_ISSUER to enforce it
+ *   TOKEN_AUDIENCE   `aud` claim (default wishtunnel-server); pair with the
+ *                    server's JWT_AUDIENCE to enforce it
  */
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const JWT_SECRET = process.env.JWT_SECRET;
 const TOKEN_TTL_DAYS = Number(process.env.TOKEN_TTL_DAYS ?? 90);
 const COOLDOWN_MS = Number(process.env.COOLDOWN_MS ?? 60_000);
+const TOKEN_ISSUER = process.env.TOKEN_ISSUER ?? "wishtunnel-auth";
+const TOKEN_AUDIENCE = process.env.TOKEN_AUDIENCE ?? "wishtunnel-server";
 
 if (!BOT_TOKEN || !JWT_SECRET) {
   console.error("BOT_TOKEN and JWT_SECRET environment variables are required");
@@ -29,10 +35,36 @@ const lastIssued = new Map();
 
 const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
 
-function makeToken(sub) {
+/**
+ * Issue a full-bodied HS256 JWT for one Telegram user.
+ *
+ * Besides the registered claims (iss/aud/sub/jti/iat/nbf/exp) the payload
+ * carries the wishtunnel-specific context the server and future billing
+ * need: provider identity, display name, plan, scopes and a token schema
+ * version so old tokens can be migrated or revoked wholesale.
+ */
+function makeToken(from) {
   const now = Math.floor(Date.now() / 1000);
+  const username = from.username ?? null;
+  const name = [from.first_name, from.last_name].filter(Boolean).join(" ") || "user";
   const header = b64({ alg: "HS256", typ: "JWT" });
-  const payload = b64({ sub, iat: now, exp: now + TOKEN_TTL_DAYS * 86_400 });
+  const payload = b64({
+    iss: TOKEN_ISSUER,
+    aud: TOKEN_AUDIENCE,
+    sub: `tg:${from.id}:${username ?? name}`,
+    jti: randomUUID(),
+    iat: now,
+    nbf: now,
+    exp: now + TOKEN_TTL_DAYS * 86_400,
+    ver: 2,
+    provider: "telegram",
+    provider_id: String(from.id),
+    username,
+    name,
+    plan: "free",
+    scope: "tunnel:http tunnel:tcp",
+    client: "wishtunnel-bot",
+  });
   const signature = createHmac("sha256", JWT_SECRET)
     .update(`${header}.${payload}`)
     .digest("base64url");
@@ -95,7 +127,7 @@ async function handleMessage(msg) {
     }
 
     const who = from.username ?? from.first_name ?? "user";
-    const token = makeToken(`tg:${from.id}:${who}`);
+    const token = makeToken(from);
     lastIssued.set(from.id, Date.now());
     console.log(`issued token: tg:${from.id}:${who}`);
 

@@ -1,9 +1,16 @@
 import { buildServer } from "./app";
 
 export { buildServer, type WishtunnelServer } from "./app";
+export {
+  verifyHs256Jwt,
+  type JwtClaims,
+  type JwtVerifyOptions,
+  type JwtVerifyResult,
+} from "./auth";
 export { loadConfig, type ServerConfig } from "./config";
 export { ConnectionManager, type Tunnel } from "./connection-manager";
-export { TunnelGateway, TUNNEL_WS_PATH } from "./ws-handler";
+export { generateSubdomain, isValidSubdomain, extractSubdomain } from "./subdomains";
+export { TunnelGateway, TUNNEL_WS_PATH, TOKEN_HELP_URL } from "./ws-handler";
 
 const isMain = (() => {
   const entry = process.argv[1];
