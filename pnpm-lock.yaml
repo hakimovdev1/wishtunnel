@@ -39,13 +39,13 @@ importers:
         specifier: ^7.2.0
         version: 7.10.1(@types/node@24.13.3)
       '@wishtunnel/protocol':
-        specifier: ^1.0.8
+        specifier: ^1.0.9
         version: link:../../packages/protocol
       '@wishtunnel/types':
-        specifier: ^1.0.8
+        specifier: ^1.0.9
         version: link:../../packages/types
       '@wishtunnel/utils':
-        specifier: ^1.0.8
+        specifier: ^1.0.9
         version: link:../../packages/utils
       chalk:
         specifier: ^5.3.0
@@ -78,18 +78,12 @@ importers:
       '@fastify/rate-limit':
         specifier: ^10.1.1
         version: 10.3.0
-      '@wishtunnel/protocol':
-        specifier: ^1.0.8
-        version: link:../../packages/protocol
-      '@wishtunnel/types':
-        specifier: ^1.0.8
-        version: link:../../packages/types
-      '@wishtunnel/utils':
-        specifier: ^1.0.8
-        version: link:../../packages/utils
       fastify:
         specifier: ^5.2.0
         version: 5.10.0
+      pino:
+        specifier: ^9.5.0
+        version: 9.14.0
       ws:
         specifier: ^8.18.0
         version: 8.21.0
@@ -100,6 +94,15 @@ importers:
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.1
+      '@wishtunnel/protocol':
+        specifier: ^1.0.9
+        version: link:../../packages/protocol
+      '@wishtunnel/types':
+        specifier: ^1.0.9
+        version: link:../../packages/types
+      '@wishtunnel/utils':
+        specifier: ^1.0.9
+        version: link:../../packages/utils
       undici:
         specifier: ^7.2.0
         version: 7.28.0
@@ -113,13 +116,13 @@ importers:
   packages/types:
     dependencies:
       '@wishtunnel/protocol':
-        specifier: ^1.0.8
+        specifier: ^1.0.9
         version: link:../protocol
 
   packages/utils:
     dependencies:
       '@wishtunnel/protocol':
-        specifier: ^1.0.8
+        specifier: ^1.0.9
         version: link:../protocol
       pino:
         specifier: ^9.5.0
