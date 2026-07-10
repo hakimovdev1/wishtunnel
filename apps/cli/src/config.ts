@@ -15,6 +15,9 @@ export const CONFIG_PATH = join(CONFIG_DIR, "config.json");
 export const DEFAULT_SERVER_URL =
   process.env.WISHTUNNEL_SERVER ?? "wss://tunnel.wishdevs.uz/_tunnel";
 
+/** External Telegram bot that issues personal auth tokens. */
+export const TOKEN_BOT_URL = "https://t.me/wishtunnel_bot";
+
 export async function readCliConfig(): Promise<CliConfig> {
   try {
     const raw = await readFile(CONFIG_PATH, "utf8");

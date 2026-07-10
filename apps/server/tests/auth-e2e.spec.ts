@@ -13,7 +13,7 @@ const AUDIENCE = "wishtunnel-server";
 const b64 = (value: unknown): string =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
 
-/** Mirror of the Telegram bot's extended v2 token. */
+/** Mirror of the extended v2 token issued by the external Telegram bot. */
 function makeBotToken(secret = SECRET, extra: Record<string, unknown> = {}): string {
   const now = Math.floor(Date.now() / 1000);
   const header = b64({ alg: "HS256", typ: "JWT" });

@@ -6,9 +6,13 @@ import { input, password } from "@inquirer/prompts";
 import type { CliConfig } from "@wishtunnel/types";
 import { TunnelClient } from "../client";
 import { Dashboard } from "../dashboard";
-import { CONFIG_PATH, DEFAULT_SERVER_URL, readCliConfig, writeCliConfig } from "../config";
-
-export const TOKEN_BOT_URL = "https://t.me/wishtunnel_bot";
+import {
+  CONFIG_PATH,
+  DEFAULT_SERVER_URL,
+  TOKEN_BOT_URL,
+  readCliConfig,
+  writeCliConfig,
+} from "../config";
 
 export interface HttpCommandOptions {
   subdomain?: string;
