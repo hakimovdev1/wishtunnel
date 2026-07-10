@@ -148,7 +148,7 @@ export class TunnelGateway {
             type: "REGISTER_ERROR",
             reason: `authentication failed: ${result.reason ?? "invalid token"}`,
           });
-          session.socket.close(1008, "authentication failed");
+          session.socket.close(1008, "authentication failed | you can get a token at https://t.me/wishtunnel_bot");
           return;
         }
         session.authenticated = true;
@@ -203,7 +203,7 @@ export class TunnelGateway {
       return;
     }
     if (this.config.jwtSecret && !session.authenticated) {
-      this.registerError(ws, "authentication required");
+      this.registerError(ws, "authentication required | you can get a token at https://t.me/wishtunnel_bot");
       return;
     }
     if (!this.accepting) {
