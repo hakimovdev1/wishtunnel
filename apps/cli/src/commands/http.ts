@@ -13,6 +13,7 @@ import {
   readCliConfig,
   writeCliConfig,
 } from "../config";
+import { formatDuration, inspectToken } from "../token";
 
 export interface HttpCommandOptions {
   subdomain?: string;
@@ -39,15 +40,34 @@ function openInBrowser(url: string): void {
 }
 
 /**
- * Interactive token bootstrap: if no token is saved yet, point the user at
- * the Telegram bot, open it on Enter, then accept and persist the token.
+ * Interactive token bootstrap: if no usable token is saved yet, point the user
+ * at the Telegram bot, open it on Enter, then accept and persist the token.
+ * Saved tokens are short-lived, so an expired one counts as missing.
  */
 async function ensureToken(config: CliConfig): Promise<string | undefined> {
-  if (config.token) return config.token;
+  const status = config.token ? inspectToken(config.token) : undefined;
+  const expired = status?.expired === true;
+  if (config.token && !expired) {
+    if (status) {
+      console.log(chalk.dim(`Auth token valid for ${formatDuration(status.remainingMs)}.`));
+    }
+    return config.token;
+  }
   // Non-interactive contexts (CI, pipes) cannot prompt; let the server decide.
-  if (!process.stdin.isTTY || !process.stdout.isTTY) return undefined;
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    if (expired) {
+      console.error(
+        chalk.yellow(`Your saved token has expired — get a new one from ${TOKEN_BOT_URL}`),
+      );
+    }
+    return config.token;
+  }
 
-  console.log(chalk.yellow("\nNo auth token found — wishtunnel needs one to open tunnels."));
+  console.log(
+    expired
+      ? chalk.yellow("\nYour auth token has expired — wishtunnel needs a fresh one.")
+      : chalk.yellow("\nNo auth token found — wishtunnel needs one to open tunnels."),
+  );
   console.log(`Get your personal token from our Telegram bot: ${chalk.cyan(TOKEN_BOT_URL)}\n`);
 
   await input({ message: "Press Enter to open the Telegram bot in your browser…" });
@@ -56,7 +76,9 @@ async function ensureToken(config: CliConfig): Promise<string | undefined> {
   const token = (
     await password({ message: "Paste your token here:", mask: "*" })
   ).trim();
-  if (!token) return undefined;
+  // Nothing pasted: fall back to whatever is on disk and let the server give
+  // the authoritative verdict.
+  if (!token) return config.token;
 
   await writeCliConfig({ ...config, token });
   console.log(chalk.green("✔ Token saved."));
@@ -130,6 +152,9 @@ export async function runHttp(portArg: string, options: HttpCommandOptions): Pro
       console.error(chalk.red(`\nTunnel closed: ${fatalError.message}`));
     }
     if (fatalError?.message.includes("authentication")) {
+      if (fatalError.message.includes("expired")) {
+        console.error(chalk.dim("Tokens are short-lived and this one ran out."));
+      }
       console.error(
         chalk.dim(`Get a token from ${TOKEN_BOT_URL}, then run: wishtunnel auth <token>`),
       );

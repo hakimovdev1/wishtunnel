@@ -33,7 +33,9 @@ export type JwtRejectReason =
   | "unsupported algorithm"
   | "invalid payload"
   | "signature mismatch"
+  | "token has no expiry"
   | "token expired"
+  | "token lifetime too long"
   | "token not yet valid"
   | "issuer mismatch"
   | "audience mismatch";
@@ -49,6 +51,16 @@ export interface JwtVerifyOptions {
   audience?: string;
   /** Allowed clock skew for `exp` / `nbf` checks, in seconds. Default 30. */
   clockToleranceSec?: number;
+  /**
+   * Reject tokens that carry no `exp` claim. Default true: an expiry-less
+   * token never stops being valid, which is not a thing we hand out.
+   */
+  requireExpiry?: boolean;
+  /**
+   * When set, reject tokens whose total lifetime (`exp - iat`) exceeds this
+   * many seconds. Tokens without `iat` are measured from verification time.
+   */
+  maxLifetimeSec?: number;
   /** Injectable clock for tests, milliseconds since epoch. */
   now?: () => number;
 }
@@ -74,8 +86,9 @@ function audienceMatches(aud: string | string[] | undefined, expected: string): 
  *
  * Checks structure, algorithm, signature (constant-time), the `exp` / `nbf`
  * time window (with configurable clock tolerance) and — when configured —
- * the `iss` / `aud` claims. Never throws; hostile input yields a typed
- * rejection reason instead.
+ * the `iss` / `aud` claims. Tokens must be time-limited: a missing `exp` is
+ * rejected unless `requireExpiry` is explicitly disabled. Never throws;
+ * hostile input yields a typed rejection reason instead.
  */
 export function verifyHs256Jwt(
   token: string,
@@ -124,8 +137,20 @@ export function verifyHs256Jwt(
   const tolerance = options.clockToleranceSec ?? 30;
   const nowSeconds = Math.floor((options.now?.() ?? Date.now()) / 1000);
 
-  if (typeof claims.exp === "number" && nowSeconds >= claims.exp + tolerance) {
-    return { valid: false, reason: "token expired" };
+  if (typeof claims.exp !== "number") {
+    if (options.requireExpiry ?? true) {
+      return { valid: false, reason: "token has no expiry" };
+    }
+  } else {
+    if (nowSeconds >= claims.exp + tolerance) {
+      return { valid: false, reason: "token expired" };
+    }
+    if (options.maxLifetimeSec !== undefined) {
+      const issuedAt = typeof claims.iat === "number" ? claims.iat : nowSeconds;
+      if (claims.exp - issuedAt > options.maxLifetimeSec + tolerance) {
+        return { valid: false, reason: "token lifetime too long" };
+      }
+    }
   }
   if (typeof claims.nbf === "number" && nowSeconds < claims.nbf - tolerance) {
     return { valid: false, reason: "token not yet valid" };
@@ -138,4 +163,19 @@ export function verifyHs256Jwt(
   }
 
   return { valid: true, payload: claims };
+}
+
+/**
+ * Milliseconds from `now` until the token stops being valid, clock tolerance
+ * included. Returns undefined for tokens without an `exp` claim, and 0 for
+ * ones that are already past it.
+ */
+export function millisUntilExpiry(
+  claims: JwtClaims,
+  options: { clockToleranceSec?: number; now?: () => number } = {},
+): number | undefined {
+  if (typeof claims.exp !== "number") return undefined;
+  const tolerance = options.clockToleranceSec ?? 30;
+  const nowMs = options.now?.() ?? Date.now();
+  return Math.max(0, (claims.exp + tolerance) * 1000 - nowMs);
 }

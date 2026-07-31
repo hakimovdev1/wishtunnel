@@ -3,6 +3,7 @@ import { buildServer } from "./app";
 export { buildServer, type WishtunnelServer } from "./app";
 export {
   verifyHs256Jwt,
+  millisUntilExpiry,
   type JwtClaims,
   type JwtVerifyOptions,
   type JwtVerifyResult,

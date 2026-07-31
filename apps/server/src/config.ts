@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+/** `z.coerce.boolean()` treats "false" as true, so parse the words ourselves. */
+const boolFromEnv = (defaultValue: boolean) =>
+  z
+    .enum(["true", "false", "1", "0", "yes", "no"])
+    .default(defaultValue ? "true" : "false")
+    .transform((value) => value === "true" || value === "1" || value === "yes");
+
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(8080),
   HOST: z.string().default("0.0.0.0"),
@@ -15,6 +22,10 @@ const envSchema = z.object({
   JWT_AUDIENCE: z.string().min(1).optional(),
   /** Allowed clock skew when validating `exp` / `nbf`, in seconds. */
   JWT_CLOCK_TOLERANCE_SEC: z.coerce.number().int().min(0).default(30),
+  /** Reject tokens without an `exp` claim; tokens are meant to be short-lived. */
+  JWT_REQUIRE_EXP: boolFromEnv(true),
+  /** When set, cap the accepted token lifetime (`exp - iat`), e.g. `21600` for 6h. */
+  JWT_MAX_LIFETIME_SEC: z.coerce.number().int().positive().optional(),
   MAX_BODY_BYTES: z.coerce.number().int().positive().default(64 * 1024 * 1024),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(1_000),
@@ -38,6 +49,8 @@ export interface ServerConfig {
   jwtIssuer?: string;
   jwtAudience?: string;
   jwtClockToleranceSec: number;
+  jwtRequireExpiry: boolean;
+  jwtMaxLifetimeSec?: number;
   maxBodyBytes: number;
   rateLimitMax: number;
   rateLimitWindowMs: number;
@@ -70,6 +83,8 @@ export function loadConfig(
     jwtIssuer: e.JWT_ISSUER,
     jwtAudience: e.JWT_AUDIENCE,
     jwtClockToleranceSec: e.JWT_CLOCK_TOLERANCE_SEC,
+    jwtRequireExpiry: e.JWT_REQUIRE_EXP,
+    jwtMaxLifetimeSec: e.JWT_MAX_LIFETIME_SEC,
     maxBodyBytes: e.MAX_BODY_BYTES,
     rateLimitMax: e.RATE_LIMIT_MAX,
     rateLimitWindowMs: e.RATE_LIMIT_WINDOW_MS,

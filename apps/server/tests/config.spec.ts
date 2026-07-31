@@ -15,6 +15,8 @@ describe("loadConfig — defaults", () => {
     expect(config.jwtIssuer).toBeUndefined();
     expect(config.jwtAudience).toBeUndefined();
     expect(config.jwtClockToleranceSec).toBe(30);
+    expect(config.jwtRequireExpiry).toBe(true);
+    expect(config.jwtMaxLifetimeSec).toBeUndefined();
     expect(config.maxBodyBytes).toBe(64 * 1024 * 1024);
     expect(config.heartbeatIntervalMs).toBe(30_000);
     expect(config.reconnectGraceMs).toBe(60_000);
@@ -54,11 +56,35 @@ describe("loadConfig — env parsing", () => {
       JWT_ISSUER: "wishtunnel-auth",
       JWT_AUDIENCE: "wishtunnel-server",
       JWT_CLOCK_TOLERANCE_SEC: "60",
+      JWT_MAX_LIFETIME_SEC: "21600",
     } as NodeJS.ProcessEnv);
     expect(config.jwtSecret).toBe("a-secret-of-sufficient-length");
     expect(config.jwtIssuer).toBe("wishtunnel-auth");
     expect(config.jwtAudience).toBe("wishtunnel-server");
     expect(config.jwtClockToleranceSec).toBe(60);
+    expect(config.jwtMaxLifetimeSec).toBe(21_600);
+  });
+
+  it("reads JWT_REQUIRE_EXP as a real boolean", () => {
+    expect(loadConfig({ JWT_REQUIRE_EXP: "false" } as NodeJS.ProcessEnv).jwtRequireExpiry).toBe(
+      false,
+    );
+    expect(loadConfig({ JWT_REQUIRE_EXP: "0" } as NodeJS.ProcessEnv).jwtRequireExpiry).toBe(false);
+    expect(loadConfig({ JWT_REQUIRE_EXP: "true" } as NodeJS.ProcessEnv).jwtRequireExpiry).toBe(
+      true,
+    );
+  });
+
+  it("rejects a non-boolean JWT_REQUIRE_EXP", () => {
+    expect(() => loadConfig({ JWT_REQUIRE_EXP: "maybe" } as NodeJS.ProcessEnv)).toThrowError(
+      /JWT_REQUIRE_EXP/,
+    );
+  });
+
+  it("rejects a non-positive JWT_MAX_LIFETIME_SEC", () => {
+    expect(() => loadConfig({ JWT_MAX_LIFETIME_SEC: "0" } as NodeJS.ProcessEnv)).toThrowError(
+      /JWT_MAX_LIFETIME_SEC/,
+    );
   });
 
   it("rejects a JWT secret shorter than 16 characters", () => {

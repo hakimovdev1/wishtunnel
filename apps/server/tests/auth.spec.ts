@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHmac, randomUUID } from "node:crypto";
-import { verifyHs256Jwt, type JwtClaims } from "../src/auth";
+import { millisUntilExpiry, verifyHs256Jwt, type JwtClaims } from "../src/auth";
 
 const SECRET = "test-secret-at-least-16-chars";
 
@@ -11,14 +11,25 @@ function sign(headerB64: string, payloadB64: string, secret = SECRET): string {
   return createHmac("sha256", secret).update(`${headerB64}.${payloadB64}`).digest("base64url");
 }
 
-/** Build a token the same way the Telegram bot does. */
-function makeToken(claims: JwtClaims, options: { secret?: string; header?: unknown } = {}): string {
+const now = Math.floor(Date.now() / 1000);
+
+/** Bot tokens are short-lived; ~6h is the lifetime it hands out. */
+const SIX_HOURS = 6 * 3600;
+
+/** Build a token exactly as given — no implied claims. */
+function makeRawToken(
+  claims: JwtClaims,
+  options: { secret?: string; header?: unknown } = {},
+): string {
   const header = b64(options.header ?? { alg: "HS256", typ: "JWT" });
   const payload = b64(claims);
   return `${header}.${payload}.${sign(header, payload, options.secret ?? SECRET)}`;
 }
 
-const now = Math.floor(Date.now() / 1000);
+/** Build a token the same way the Telegram bot does, expiry included. */
+function makeToken(claims: JwtClaims, options: { secret?: string; header?: unknown } = {}): string {
+  return makeRawToken({ iat: now, exp: now + SIX_HOURS, ...claims }, options);
+}
 
 describe("verifyHs256Jwt — happy path", () => {
   it("accepts a correctly signed token", () => {
@@ -57,8 +68,9 @@ describe("verifyHs256Jwt — happy path", () => {
     }
   });
 
-  it("accepts a token with no time claims at all", () => {
-    expect(verifyHs256Jwt(makeToken({ sub: "x" }), SECRET).valid).toBe(true);
+  it("accepts a token with no time claims at all when expiry is not required", () => {
+    const token = makeRawToken({ sub: "x" });
+    expect(verifyHs256Jwt(token, SECRET, { requireExpiry: false }).valid).toBe(true);
   });
 
   it("accepts a token whose exp is far in the future", () => {
@@ -194,6 +206,77 @@ describe("verifyHs256Jwt — time window", () => {
       verifyHs256Jwt(token, SECRET, { now: () => (exp + 100) * 1000, clockToleranceSec: 0 })
         .valid,
     ).toBe(false);
+  });
+});
+
+describe("verifyHs256Jwt — expiry is mandatory", () => {
+  it("rejects a token with no exp claim by default", () => {
+    expect(verifyHs256Jwt(makeRawToken({ sub: "tg:1" }), SECRET)).toEqual({
+      valid: false,
+      reason: "token has no expiry",
+    });
+  });
+
+  it("rejects an exp that is not a number", () => {
+    const token = makeRawToken({ sub: "tg:1", exp: "later" } as unknown as JwtClaims);
+    expect(verifyHs256Jwt(token, SECRET).valid).toBe(false);
+  });
+
+  it("accepts a bot token carrying the usual ~6h expiry", () => {
+    const token = makeToken({ sub: "tg:1", iat: now, exp: now + SIX_HOURS });
+    expect(verifyHs256Jwt(token, SECRET).valid).toBe(true);
+  });
+
+  it("checks the signature before complaining about a missing expiry", () => {
+    const token = makeRawToken({ sub: "x" }, { secret: "another-secret-16-chars-long" });
+    expect(verifyHs256Jwt(token, SECRET)).toEqual({
+      valid: false,
+      reason: "signature mismatch",
+    });
+  });
+
+  it("rejects a token whose lifetime exceeds the configured maximum", () => {
+    const token = makeToken({ iat: now, exp: now + 24 * 3600 });
+    expect(verifyHs256Jwt(token, SECRET, { maxLifetimeSec: SIX_HOURS })).toEqual({
+      valid: false,
+      reason: "token lifetime too long",
+    });
+  });
+
+  it("accepts a token exactly at the maximum lifetime", () => {
+    const token = makeToken({ iat: now, exp: now + SIX_HOURS });
+    expect(verifyHs256Jwt(token, SECRET, { maxLifetimeSec: SIX_HOURS }).valid).toBe(true);
+  });
+
+  it("measures lifetime from verification time when iat is absent", () => {
+    const token = makeRawToken({ exp: now + 24 * 3600 });
+    expect(verifyHs256Jwt(token, SECRET, { maxLifetimeSec: SIX_HOURS }).valid).toBe(false);
+    expect(verifyHs256Jwt(token, SECRET, { maxLifetimeSec: 48 * 3600 }).valid).toBe(true);
+  });
+
+  it("ignores lifetime entirely when no maximum is configured", () => {
+    expect(verifyHs256Jwt(makeToken({ iat: now, exp: now + 365 * 86_400 }), SECRET).valid).toBe(
+      true,
+    );
+  });
+});
+
+describe("millisUntilExpiry", () => {
+  it("returns the remaining window including clock tolerance", () => {
+    const nowMs = 1_700_000_000_000;
+    const claims: JwtClaims = { exp: nowMs / 1000 + 3600 };
+    expect(millisUntilExpiry(claims, { now: () => nowMs, clockToleranceSec: 30 })).toBe(
+      3_630_000,
+    );
+  });
+
+  it("returns undefined without an exp claim", () => {
+    expect(millisUntilExpiry({ sub: "x" })).toBeUndefined();
+  });
+
+  it("clamps an already-expired token to zero", () => {
+    const nowMs = 1_700_000_000_000;
+    expect(millisUntilExpiry({ exp: nowMs / 1000 - 86_400 }, { now: () => nowMs })).toBe(0);
   });
 });
 

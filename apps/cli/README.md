@@ -48,6 +48,10 @@ Config lives at `~/.wishtunnel/config.json`:
 
 The `WISHTUNNEL_SERVER` environment variable overrides the default server URL.
 
+Tokens are short-lived (~6h). The CLI checks the saved token's expiry before
+connecting and asks for a fresh one when it has run out; `wishtunnel auth`
+refuses to save an already-expired token and prints how long a new one lasts.
+
 ## Resilience
 
 If the connection drops, the CLI pauses in-flight streams, shows a

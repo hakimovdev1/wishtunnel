@@ -24,6 +24,8 @@ pnpm --filter @wishtunnel/server build && node apps/server/dist/index.js
 | `JWT_ISSUER` | *(unset)* | If set, the token's `iss` claim must match exactly |
 | `JWT_AUDIENCE` | *(unset)* | If set, the token's `aud` claim must match (or include) this value |
 | `JWT_CLOCK_TOLERANCE_SEC` | `30` | Allowed clock skew when validating `exp` / `nbf` |
+| `JWT_REQUIRE_EXP` | `true` | Reject tokens without an `exp` claim (tokens must be time-limited) |
+| `JWT_MAX_LIFETIME_SEC` | *(unset)* | If set, reject tokens whose `exp - iat` exceeds it, e.g. `21600` for 6h |
 | `MAX_BODY_BYTES` | `67108864` | Per-request body cap (64 MiB) |
 | `RATE_LIMIT_MAX` | `100` | Requests per window per tunnel |
 | `RATE_LIMIT_WINDOW_MS` | `1000` | Rate limit window |
@@ -39,6 +41,13 @@ pnpm --filter @wishtunnel/server build && node apps/server/dist/index.js
 - `GET https://$DOMAIN/healthz` — platform health + tunnel counts
 - `wss://$DOMAIN/_tunnel` — CLI tunnel gateway
 - `*.$DOMAIN/**` — proxied into the matching tunnel
+
+## Token lifetime
+
+Tokens issued by the Telegram bot are short-lived (~6h). The server rejects
+tokens with no `exp` claim and tears a session down when its token lapses
+mid-connection: the CLI gets `REGISTER_ERROR` pointing at the bot and exits
+instead of holding a tunnel open on stale credentials.
 
 ## Graceful shutdown
 

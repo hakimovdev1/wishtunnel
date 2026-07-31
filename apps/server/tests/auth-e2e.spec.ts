@@ -134,6 +134,29 @@ describe("JWT-protected tunnel registration (e2e)", () => {
     await client.stop();
   });
 
+  it("rejects a token that never expires", async () => {
+    const client = makeClient(makeBotToken(SECRET, { exp: undefined }));
+    const err = await expectRejection(client);
+    expect(err.message).toContain("token has no expiry");
+    await client.stop();
+  });
+
+  it("closes a live session once its token lapses", async () => {
+    // Expiry lands just past the clock tolerance, so the session is torn down
+    // shortly after registering rather than at AUTH time.
+    const now = Math.floor(Date.now() / 1000);
+    const client = makeClient(
+      makeBotToken(SECRET, { iat: now - 3600, exp: now - server.config.jwtClockToleranceSec + 1 }),
+    );
+    await expectConnect(client);
+    const err = await new Promise<Error>((resolve, reject) => {
+      client.once("error", resolve);
+      setTimeout(() => reject(new Error("session was never closed")), 5_000).unref();
+    });
+    expect(err.message).toContain("token expired");
+    await client.stop();
+  });
+
   it("rejects a token with the wrong issuer", async () => {
     const client = makeClient(makeBotToken(SECRET, { iss: "someone-else" }));
     const err = await expectRejection(client);
