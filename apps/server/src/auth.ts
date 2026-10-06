@@ -61,6 +61,13 @@ export interface JwtVerifyOptions {
    * many seconds. Tokens without `iat` are measured from verification time.
    */
   maxLifetimeSec?: number;
+  /**
+   * When set, replaces `maxLifetimeSec` for a token whose `plan` claim is
+   * exactly `"vip"` — e.g. a 60-day cap for VIP users instead of the normal
+   * few hours. A VIP-plan token is held to the ordinary `maxLifetimeSec`
+   * until this is configured.
+   */
+  vipMaxLifetimeSec?: number;
   /** Injectable clock for tests, milliseconds since epoch. */
   now?: () => number;
 }
@@ -145,9 +152,13 @@ export function verifyHs256Jwt(
     if (nowSeconds >= claims.exp + tolerance) {
       return { valid: false, reason: "token expired" };
     }
-    if (options.maxLifetimeSec !== undefined) {
+    const maxLifetimeSec =
+      claims.plan === "vip" && options.vipMaxLifetimeSec !== undefined
+        ? options.vipMaxLifetimeSec
+        : options.maxLifetimeSec;
+    if (maxLifetimeSec !== undefined) {
       const issuedAt = typeof claims.iat === "number" ? claims.iat : nowSeconds;
-      if (claims.exp - issuedAt > options.maxLifetimeSec + tolerance) {
+      if (claims.exp - issuedAt > maxLifetimeSec + tolerance) {
         return { valid: false, reason: "token lifetime too long" };
       }
     }
@@ -178,4 +189,37 @@ export function millisUntilExpiry(
   const tolerance = options.clockToleranceSec ?? 30;
   const nowMs = options.now?.() ?? Date.now();
   return Math.max(0, (claims.exp + tolerance) * 1000 - nowMs);
+}
+
+/** setTimeout overflows past 2^31-1 ms and would fire immediately. */
+export const MAX_TIMER_MS = 2_147_483_647;
+
+/**
+ * Schedules `onExpiry` for the moment `claims` stops being valid, chaining
+ * timers past the ~24.8-day `setTimeout` ceiling so even a multi-month VIP
+ * token expires on time instead of firing early at the first ceiling hop.
+ */
+export function scheduleTokenExpiry(
+  claims: JwtClaims,
+  onExpiry: () => void,
+  options: { clockToleranceSec?: number; now?: () => number } = {},
+): { cancel: () => void } {
+  let timer: NodeJS.Timeout | undefined;
+
+  const tick = (): void => {
+    const remainingMs = millisUntilExpiry(claims, options);
+    if (remainingMs === undefined) return;
+    timer = setTimeout(
+      remainingMs > MAX_TIMER_MS ? tick : onExpiry,
+      Math.min(remainingMs, MAX_TIMER_MS),
+    );
+    timer.unref?.();
+  };
+  tick();
+
+  return {
+    cancel: () => {
+      if (timer !== undefined) clearTimeout(timer);
+    },
+  };
 }

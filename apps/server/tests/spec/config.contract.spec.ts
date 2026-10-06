@@ -233,6 +233,22 @@ describe("jwt secret", () => {
   it("rejects a zero lifetime cap", () => {
     expect(() => loadConfig({ JWT_MAX_LIFETIME_SEC: "0" })).toThrow();
   });
+
+  it("defaults the vip lifetime cap to 60 days", () => {
+    expect(loadConfig(minimal).jwtVipMaxLifetimeSec).toBe(60 * 24 * 60 * 60);
+  });
+
+  it("accepts a vip lifetime cap override", () => {
+    expect(loadConfig({ JWT_VIP_MAX_LIFETIME_SEC: "86400" }).jwtVipMaxLifetimeSec).toBe(86_400);
+  });
+
+  it("rejects a zero vip lifetime cap", () => {
+    expect(() => loadConfig({ JWT_VIP_MAX_LIFETIME_SEC: "0" })).toThrow();
+  });
+
+  it("rejects a negative vip lifetime cap", () => {
+    expect(() => loadConfig({ JWT_VIP_MAX_LIFETIME_SEC: "-1" })).toThrow();
+  });
 });
 
 describe("log level", () => {

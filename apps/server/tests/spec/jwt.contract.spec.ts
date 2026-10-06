@@ -7,10 +7,12 @@
  * the expected issuer and audience — and it reaches that verdict without ever
  * throwing, whatever the caller feeds it.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
 import {
+  MAX_TIMER_MS,
   millisUntilExpiry,
+  scheduleTokenExpiry,
   verifyHs256Jwt,
   type JwtClaims,
   type JwtRejectReason,
@@ -384,6 +386,70 @@ describe("lifetime cap", () => {
   });
 });
 
+describe("vip lifetime cap", () => {
+  const SIXTY_DAYS = 60 * 24 * 60 * 60;
+
+  it("rejects a 60-day token under the ordinary cap", () => {
+    expect(
+      reasonOf(
+        verify(makeToken({ iat: NOW_SEC, exp: NOW_SEC + SIXTY_DAYS }), { maxLifetimeSec: 21_600 }),
+      ),
+    ).toBe("token lifetime too long");
+  });
+
+  it("accepts the same 60-day token for a vip plan once a vip cap is configured", () => {
+    expect(
+      verify(makeToken({ plan: "vip", iat: NOW_SEC, exp: NOW_SEC + SIXTY_DAYS }), {
+        maxLifetimeSec: 21_600,
+        vipMaxLifetimeSec: SIXTY_DAYS,
+      }).valid,
+    ).toBe(true);
+  });
+
+  it("still rejects a non-vip token of the same length", () => {
+    expect(
+      reasonOf(
+        verify(makeToken({ iat: NOW_SEC, exp: NOW_SEC + SIXTY_DAYS }), {
+          maxLifetimeSec: 21_600,
+          vipMaxLifetimeSec: SIXTY_DAYS,
+        }),
+      ),
+    ).toBe("token lifetime too long");
+  });
+
+  it("rejects a vip token that exceeds even the vip cap", () => {
+    expect(
+      reasonOf(
+        verify(makeToken({ plan: "vip", iat: NOW_SEC, exp: NOW_SEC + SIXTY_DAYS + 3_600 }), {
+          maxLifetimeSec: 21_600,
+          vipMaxLifetimeSec: SIXTY_DAYS,
+        }),
+      ),
+    ).toBe("token lifetime too long");
+  });
+
+  it("falls back to the ordinary cap for a vip-plan token when no vip cap is configured", () => {
+    expect(
+      reasonOf(
+        verify(makeToken({ plan: "vip", iat: NOW_SEC, exp: NOW_SEC + SIXTY_DAYS }), {
+          maxLifetimeSec: 21_600,
+        }),
+      ),
+    ).toBe("token lifetime too long");
+  });
+
+  it("does not grant the vip cap to a plan value that merely contains \"vip\"", () => {
+    expect(
+      reasonOf(
+        verify(makeToken({ plan: "vip-trial", iat: NOW_SEC, exp: NOW_SEC + SIXTY_DAYS }), {
+          maxLifetimeSec: 21_600,
+          vipMaxLifetimeSec: SIXTY_DAYS,
+        }),
+      ),
+    ).toBe("token lifetime too long");
+  });
+});
+
 describe("issuer and audience", () => {
   it("accepts a matching issuer", () => {
     expect(verify(makeToken({ iss: "wishtunnel-auth" }), { issuer: "wishtunnel-auth" }).valid).toBe(
@@ -532,5 +598,78 @@ describe("millisUntilExpiry", () => {
     expect(verifyHs256Jwt(token, SECRET, { now: atExpiry }).valid).toBe(false);
     const justBefore = () => now() + remaining - 1_000;
     expect(verifyHs256Jwt(token, SECRET, { now: justBefore }).valid).toBe(true);
+  });
+});
+
+describe("scheduleTokenExpiry", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // setTimeout's ~24.8-day ceiling (MAX_TIMER_MS) means a 60-day VIP token's
+  // expiry has to be reached over several chained timers, not one.
+  it("fires exactly once, at the real expiry, across multiple MAX_TIMER_MS hops", () => {
+    const startMs = NOW_SEC * 1000;
+    let nowMs = startMs;
+    const totalMs = 60 * 24 * 60 * 60 * 1000;
+    const exp = NOW_SEC + totalMs / 1000;
+    const onExpiry = vi.fn();
+
+    scheduleTokenExpiry({ exp }, onExpiry, { clockToleranceSec: 0, now: () => nowMs });
+
+    let advanced = 0;
+    let hops = 0;
+    while (advanced + MAX_TIMER_MS < totalMs) {
+      nowMs += MAX_TIMER_MS;
+      vi.advanceTimersByTime(MAX_TIMER_MS);
+      advanced += MAX_TIMER_MS;
+      hops += 1;
+      expect(onExpiry).not.toHaveBeenCalled();
+    }
+    expect(hops).toBeGreaterThan(1); // proves this actually exercised chaining
+
+    const remainder = totalMs - advanced;
+    nowMs += remainder;
+    vi.advanceTimersByTime(remainder);
+    expect(onExpiry).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fire once cancelled", () => {
+    const startMs = NOW_SEC * 1000;
+    let nowMs = startMs;
+    const totalMs = 60 * 24 * 60 * 60 * 1000;
+    const exp = NOW_SEC + totalMs / 1000;
+    const onExpiry = vi.fn();
+
+    const { cancel } = scheduleTokenExpiry({ exp }, onExpiry, {
+      clockToleranceSec: 0,
+      now: () => nowMs,
+    });
+    nowMs += MAX_TIMER_MS;
+    vi.advanceTimersByTime(MAX_TIMER_MS);
+    cancel();
+    nowMs += totalMs;
+    vi.advanceTimersByTime(totalMs);
+    expect(onExpiry).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for a token with no expiry", () => {
+    const onExpiry = vi.fn();
+    scheduleTokenExpiry({}, onExpiry, { now });
+    vi.advanceTimersByTime(MAX_TIMER_MS * 3);
+    expect(onExpiry).not.toHaveBeenCalled();
+  });
+
+  it("fires promptly for an ordinary short-lived token", () => {
+    const onExpiry = vi.fn();
+    scheduleTokenExpiry({ exp: NOW_SEC + 60 }, onExpiry, { clockToleranceSec: 0, now });
+    vi.advanceTimersByTime(59_999);
+    expect(onExpiry).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onExpiry).toHaveBeenCalledTimes(1);
   });
 });

@@ -50,6 +50,8 @@ const envSchema = z.object({
   JWT_REQUIRE_EXP: boolFromEnv(true),
   /** When set, cap the accepted token lifetime (`exp - iat`), e.g. `21600` for 6h. */
   JWT_MAX_LIFETIME_SEC: z.coerce.number().int().positive().optional(),
+  /** Lifetime cap for a token whose `plan` claim is `vip`, instead of JWT_MAX_LIFETIME_SEC. */
+  JWT_VIP_MAX_LIFETIME_SEC: z.coerce.number().int().positive().default(60 * 24 * 60 * 60),
   MAX_BODY_BYTES: z.coerce.number().int().positive().default(64 * 1024 * 1024),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(1_000),
@@ -76,6 +78,7 @@ export interface ServerConfig {
   jwtClockToleranceSec: number;
   jwtRequireExpiry: boolean;
   jwtMaxLifetimeSec?: number;
+  jwtVipMaxLifetimeSec: number;
   maxBodyBytes: number;
   rateLimitMax: number;
   rateLimitWindowMs: number;
@@ -110,6 +113,7 @@ export function loadConfig(
     jwtClockToleranceSec: e.JWT_CLOCK_TOLERANCE_SEC,
     jwtRequireExpiry: e.JWT_REQUIRE_EXP,
     jwtMaxLifetimeSec: e.JWT_MAX_LIFETIME_SEC,
+    jwtVipMaxLifetimeSec: e.JWT_VIP_MAX_LIFETIME_SEC,
     maxBodyBytes: e.MAX_BODY_BYTES,
     rateLimitMax: e.RATE_LIMIT_MAX,
     rateLimitWindowMs: e.RATE_LIMIT_WINDOW_MS,

@@ -10,7 +10,7 @@ import {
   type RegisterMessage,
 } from "@wishtunnel/protocol";
 import { StreamRegistry, type Logger } from "@wishtunnel/utils";
-import { millisUntilExpiry, verifyHs256Jwt, type JwtClaims } from "./auth";
+import { scheduleTokenExpiry, verifyHs256Jwt, type JwtClaims } from "./auth";
 import type { ServerConfig } from "./config";
 import type { ConnectionManager } from "./connection-manager";
 import { type Tunnel } from "./connection-manager";
@@ -30,9 +30,6 @@ export const TOKEN_HELP_URL = "https://t.me/wishtunnel_bot";
 /** Handshake must complete (HELLO -> [AUTH] -> REGISTER) within this window. */
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 
-/** setTimeout overflows past 2^31-1 ms and would fire immediately. */
-const MAX_TIMER_MS = 2_147_483_647;
-
 interface Session {
   socket: WebSocket;
   hello?: HelloMessage;
@@ -41,8 +38,8 @@ interface Session {
   claims?: JwtClaims;
   tunnel?: Tunnel;
   handshakeTimer?: NodeJS.Timeout;
-  /** Fires when the presented token's `exp` passes mid-session. */
-  tokenExpiryTimer?: NodeJS.Timeout;
+  /** Cancels the scheduled close for when the presented token's `exp` passes. */
+  tokenExpiry?: { cancel: () => void };
 }
 
 export interface TunnelGatewayDeps {
@@ -158,6 +155,7 @@ export class TunnelGateway {
           clockToleranceSec: this.config.jwtClockToleranceSec,
           requireExpiry: this.config.jwtRequireExpiry,
           maxLifetimeSec: this.config.jwtMaxLifetimeSec,
+          vipMaxLifetimeSec: this.config.jwtVipMaxLifetimeSec,
         });
         if (!result.valid) {
           this.log.warn({ reason: result.reason }, "rejected AUTH token");
@@ -302,18 +300,14 @@ export class TunnelGateway {
 
   /**
    * A token verified at AUTH time must not outlive its `exp` just because the
-   * socket stayed open: tokens are short-lived (~6h) on purpose, so the
-   * session is torn down the moment the token lapses and the user is told to
-   * fetch a fresh one.
+   * socket stayed open: tokens are short-lived on purpose (minutes to months,
+   * depending on tier), so the session is torn down the moment the token
+   * lapses and the user is told to fetch a fresh one.
    */
   private armTokenExpiry(session: Session, claims: JwtClaims): void {
-    const remainingMs = millisUntilExpiry(claims, {
-      clockToleranceSec: this.config.jwtClockToleranceSec,
-    });
-    if (remainingMs === undefined) return;
-
-    if (session.tokenExpiryTimer) clearTimeout(session.tokenExpiryTimer);
-    session.tokenExpiryTimer = setTimeout(
+    session.tokenExpiry?.cancel();
+    session.tokenExpiry = scheduleTokenExpiry(
+      claims,
       () => {
         this.log.info({ sub: claims.sub, jti: claims.jti }, "closing session: token expired");
         this.send(session.socket, {
@@ -322,9 +316,8 @@ export class TunnelGateway {
         });
         session.socket.close(1008, "token expired");
       },
-      Math.min(remainingMs, MAX_TIMER_MS),
+      { clockToleranceSec: this.config.jwtClockToleranceSec },
     );
-    session.tokenExpiryTimer.unref?.();
   }
 
   private registerError(ws: WebSocket, reason: string): void {
@@ -334,7 +327,7 @@ export class TunnelGateway {
 
   private onClose(session: Session, code: number): void {
     if (session.handshakeTimer) clearTimeout(session.handshakeTimer);
-    if (session.tokenExpiryTimer) clearTimeout(session.tokenExpiryTimer);
+    session.tokenExpiry?.cancel();
     this.sessions.delete(session.socket);
     const tunnel = session.tunnel;
     if (!tunnel) return;
