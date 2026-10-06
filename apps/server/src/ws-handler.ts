@@ -5,8 +5,8 @@ import {
   MessageParser,
   ProtocolError,
   encodeMessage,
-  type HelloMessage,
   type ProtocolMessage,
+  type HelloMessage,
   type RegisterMessage,
 } from "@wishtunnel/protocol";
 import { StreamRegistry, type Logger } from "@wishtunnel/utils";

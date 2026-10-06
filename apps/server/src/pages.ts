@@ -38,7 +38,8 @@ function escapeHtml(value: string): string {
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 function page(title: string, body: string): string {
@@ -64,13 +65,14 @@ ${body}
 
 /** Landing page for the apex domain. */
 export function renderLandingPage(domain: string): string {
+  const safe = escapeHtml(domain);
   return page(
     "wishtunnel — secure tunnels to localhost",
     `<h1>Secure tunnels to localhost</h1>
 <p>Expose a local server to the internet in one command:</p>
 <p style="margin-top:16px"><code>npm install -g @wishtunnel/cli</code></p>
 <p style="margin-top:8px"><code>wishtunnel http 3000</code></p>
-<p style="margin-top:16px">Your app becomes reachable at <code>&lt;name&gt;.${domain}</code>.</p>`,
+<p style="margin-top:16px">Your app becomes reachable at <code>&lt;name&gt;.${safe}</code>.</p>`,
   );
 }
 

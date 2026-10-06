@@ -141,17 +141,32 @@ export function generateSubdomain(): string {
   return `${adjective}-${noun}-${suffix}`;
 }
 
+/** The character set of a single DNS label, before any policy is applied. */
+const LABEL_RE = /^[a-z0-9-]+$/;
+
+/** Lowercase a hostname and drop the port and the root-zone trailing dot. */
+function normalizeHost(value: string): string {
+  const withoutPort = value.split(":")[0] ?? "";
+  const lowered = withoutPort.toLowerCase();
+  return lowered.endsWith(".") ? lowered.slice(0, -1) : lowered;
+}
+
 /**
  * Extract the tunnel label from a Host header value.
- * Returns null for the apex domain, foreign hosts, or nested labels.
+ *
+ * Returns null for the apex domain, foreign hosts, nested labels, and
+ * anything that is not a syntactically valid DNS label — the Host header is
+ * attacker-controlled and this label is the tenant routing key, so only an
+ * exact single-label match below our apex may resolve.
  */
 export function extractSubdomain(hostHeader: string | undefined, domain: string): string | null {
   if (!hostHeader) return null;
-  const host = hostHeader.split(":")[0]?.toLowerCase() ?? "";
-  if (host === domain) return null;
-  const suffix = `.${domain}`;
+  const host = normalizeHost(hostHeader);
+  const apex = normalizeHost(domain);
+  if (!apex || host === apex) return null;
+  const suffix = `.${apex}`;
   if (!host.endsWith(suffix)) return null;
   const label = host.slice(0, -suffix.length);
-  if (!label || label.includes(".")) return null;
+  if (!LABEL_RE.test(label)) return null;
   return label;
 }

@@ -7,11 +7,35 @@ const boolFromEnv = (defaultValue: boolean) =>
     .default(defaultValue ? "true" : "false")
     .transform((value) => value === "true" || value === "1" || value === "yes");
 
+/**
+ * An integer environment variable.
+ *
+ * `z.coerce.number()` turns "" and "  " into 0 and "1e5" into 100000, which
+ * silently disables limits an operator thought they had set. Parse the digits
+ * ourselves so anything that is not a whole number fails at boot instead.
+ */
+const intFromEnv = (defaultValue: number, min: number, max = Number.MAX_SAFE_INTEGER) =>
+  z
+    .string()
+    .trim()
+    .regex(/^\d+$/, "must be a whole number")
+    .transform(Number)
+    .pipe(z.number().int().min(min).max(max))
+    .default(String(defaultValue));
+
+/** A bare hostname: no scheme, port, path, wildcard, or whitespace. */
+const HOSTNAME_RE =
+  /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
 const envSchema = z.object({
-  PORT: z.coerce.number().int().min(0).max(65535).default(8080),
-  HOST: z.string().default("0.0.0.0"),
+  PORT: intFromEnv(8080, 0, 65535),
+  HOST: z.string().min(1).default("0.0.0.0"),
   /** Apex domain tunnels hang off of, e.g. `wishtunnel.com`. */
-  DOMAIN: z.string().min(1).default("wishtunnel.local"),
+  DOMAIN: z
+    .string()
+    .transform((value) => value.replace(/^[ \t]+|[ \t]+$/g, "").toLowerCase())
+    .refine((value) => HOSTNAME_RE.test(value), "must be a bare hostname")
+    .default("wishtunnel.local"),
   /** Scheme used when composing public tunnel URLs (TLS terminates at nginx). */
   PUBLIC_SCHEME: z.enum(["http", "https"]).default("https"),
   /** When set, clients must present a valid HS256 JWT via AUTH. */
@@ -37,7 +61,8 @@ const envSchema = z.object({
   RECONNECT_GRACE_MS: z.coerce.number().int().positive().default(60_000),
   /** How long graceful shutdown waits for in-flight streams. */
   SHUTDOWN_GRACE_MS: z.coerce.number().int().positive().default(15_000),
-  LOG_LEVEL: z.string().default("info"),
+  /** Rejecting an unknown level at boot beats pino throwing after the port is already bound. */
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 
 export interface ServerConfig {
