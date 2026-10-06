@@ -1,6 +1,6 @@
 {
   "name": "@wishtunnel/utils",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "description": "Wishtunnel shared utilities: structured logging, WebSocket stream pumping with backpressure, and stream registries.",
   "license": "MIT",
   "type": "module",
@@ -27,7 +27,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@wishtunnel/protocol": "^1.0.12",
+    "@wishtunnel/protocol": "^1.0.13",
     "pino": "^9.5.0"
   },
   "author": "Rasulbek Hakimov <rasulbekhakimovdev@gmail.com>",
