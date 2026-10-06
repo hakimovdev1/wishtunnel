@@ -3,6 +3,9 @@ import { CLI_VERSION } from "./client";
 import { runAuth } from "./commands/auth";
 import { runHttp } from "./commands/http";
 import { runTcp } from "./commands/tcp";
+import { notifyIfOutdated } from "./update-check";
+
+notifyIfOutdated(CLI_VERSION);
 
 const program = new Command();
 
