@@ -1,6 +1,6 @@
 {
   "name": "@wishtunnel/types",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "description": "Shared TypeScript definitions for the Wishtunnel platform.",
   "license": "MIT",
   "type": "module",
@@ -27,7 +27,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@wishtunnel/protocol": "^1.0.11"
+    "@wishtunnel/protocol": "^1.0.12"
   },
   "author": "Rasulbek Hakimov <rasulbekhakimovdev@gmail.com>",
   "homepage": "https://github.com/hakimovdev1/wishtunnel/tree/main/packages/types",
