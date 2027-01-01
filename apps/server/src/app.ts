@@ -5,6 +5,7 @@ import { loadConfig, type ServerConfig } from "./config";
 import { ConnectionManager } from "./connection-manager";
 import { LOGIN_PATH, LoginService, handleLoginRequest } from "./login";
 import { handleProxyRequest } from "./proxy";
+import { Revocations } from "./revocations";
 import { extractSubdomain, isValidSubdomain } from "./subdomains";
 import { TunnelGateway } from "./ws-handler";
 
@@ -29,9 +30,16 @@ export async function buildServer(
   log.level = config.logLevel;
 
   const manager = new ConnectionManager(log, config.reconnectGraceMs);
-  const gateway = new TunnelGateway({ config, manager, log });
+  const revocations = new Revocations(config.revocationsFile);
+  try {
+    revocations.checkWritable();
+  } catch (err) {
+    // Tunnels work without it, so do not take the whole service down.
+    log.error({ err }, "REVOCATIONS_FILE cannot be written: /logout in the bot will fail");
+  }
+  const gateway = new TunnelGateway({ config, manager, revocations, log });
 
-  const login = new LoginService(config);
+  const login = new LoginService(config, revocations, (account) => gateway.signOut(account), log);
 
   let shuttingDown = false;
 

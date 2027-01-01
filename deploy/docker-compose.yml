@@ -15,6 +15,9 @@ services:
       # Use the same value as the token bot, e.g. from `openssl rand -hex 32`.
       JWT_SECRET: "${JWT_SECRET:?set JWT_SECRET in deploy/.env}"
       LOG_LEVEL: "info"
+    volumes:
+      # Who signed out with /logout. Without it, old tokens would work again.
+      - wishtunnel-data:/data
     expose:
       - "8080"
     networks:
@@ -37,6 +40,9 @@ services:
       - /etc/letsencrypt/live/tunnel.wishdevs.uz/privkey.pem:/etc/nginx/certs/privkey.pem:ro
     networks:
       - wishtunnel
+
+volumes:
+  wishtunnel-data:
 
 networks:
   wishtunnel:

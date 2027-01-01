@@ -1,7 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { signHs256Jwt, verifyHs256Jwt, type JwtClaims } from "./auth";
+import type { Logger } from "@wishtunnel/utils";
+import { accountOf, signHs256Jwt, verifyHs256Jwt, type JwtClaims } from "./auth";
 import type { ServerConfig } from "./config";
+import type { Revocations } from "./revocations";
 
 /**
  * Sign-in without copying a token:
@@ -84,6 +86,10 @@ export class LoginService {
 
   constructor(
     private readonly config: ServerConfig,
+    private readonly revocations: Revocations,
+    /** Ends the account's open tunnels. */
+    private readonly onSignOut: (account: string) => void,
+    private readonly log: Logger,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -120,7 +126,8 @@ export class LoginService {
   /** The bot reports the user's decision. */
   decide(grant: unknown): Result {
     const claims = this.verify(grant, GRANT_AUDIENCE, "login", GRANT_MAX_LIFETIME_SEC);
-    if (!claims) return { status: 401, body: { error: "Invalid grant" } };
+    // An approval that was still on its way when the user signed out is void.
+    if (!claims || this.revocations.isRevoked(claims)) return { status: 401, body: { error: "Invalid grant" } };
     this.dropExpired();
     for (const login of this.logins.values()) {
       if (login.linkCode !== claims.code) continue;
@@ -152,8 +159,40 @@ export class LoginService {
 
   refresh(refreshToken: unknown): Result {
     const claims = this.verify(refreshToken, REFRESH_AUDIENCE, "refresh");
-    if (!claims) return { status: 401, body: { error: "Sign in again" } };
+    if (!claims || this.revocations.isRevoked(claims)) return { status: 401, body: { error: "Sign in again" } };
     return { status: 200, body: { token: this.issueAccessToken(pickIdentity(claims)) } };
+  }
+
+  /** The user asked the bot to end every sign-in and token they have. */
+  signOut(grant: unknown): Result {
+    const claims = this.verify(grant, GRANT_AUDIENCE, "logout", GRANT_MAX_LIFETIME_SEC);
+    const account = accountOf(claims);
+    if (!claims || !account) return { status: 401, body: { error: "Invalid grant" } };
+
+    // A sign-in that was approved but not collected yet would outlive this.
+    for (const [key, { state }] of this.logins) {
+      if (typeof state === "object" && accountOf(state.identity) === account) {
+        this.logins.delete(key);
+      }
+    }
+    // The bot issues tokens by its own clock, which may run ahead of ours.
+    const now = Math.floor(this.now() / 1000);
+    const at = typeof claims.iat === "number" ? Math.max(now, claims.iat) : now;
+    if (at > now + GRANT_MAX_LIFETIME_SEC) {
+      this.log.error({ aheadSec: at - now }, "refused a sign-out: the bot's clock is wrong");
+      return { status: 401, body: { error: "The bot's clock is wrong" } };
+    }
+    try {
+      this.revocations.signOut(account, at);
+    } catch (err) {
+      // It holds until a restart, so the user must not be told that it is done.
+      this.log.error({ err }, "could not save a sign-out, check REVOCATIONS_FILE");
+      return { status: 500, body: { error: "The sign-out could not be saved" } };
+    } finally {
+      this.onSignOut(account);
+    }
+    this.log.info({ account }, "account signed out everywhere");
+    return { status: 200, body: { ok: true } };
   }
 
   private verify(
@@ -195,7 +234,8 @@ export class LoginService {
     identity: JwtClaims,
     { ttlSec, ...claims }: { aud: string; use: string; ttlSec: number },
   ): string {
-    const iat = Math.floor(this.now() / 1000);
+    // Later than a sign-out recorded by a bot whose clock runs ahead.
+    const iat = Math.max(Math.floor(this.now() / 1000), this.revocations.earliestIssue(identity));
     return signHs256Jwt(
       {
         ...identity,
@@ -258,6 +298,7 @@ export async function handleLoginRequest(
     const body = await readJson(request);
     if (action === "/approve") result = service.decide(body.grant);
     else if (action === "/token") result = service.collect(body.deviceCode);
+    else if (action === "/logout") result = service.signOut(body.grant);
     else if (action === "/refresh") result = service.refresh(body.refreshToken);
     else result = { status: 404, body: { error: "Not found" } };
   }

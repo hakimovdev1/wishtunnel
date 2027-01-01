@@ -34,6 +34,10 @@ WORKDIR /app
 
 COPY --from=build --chown=node:node /out /app
 
+# Sign-outs must survive a new container: mount a volume here.
+RUN mkdir /data && chown node:node /data
+ENV REVOCATIONS_FILE=/data/revocations.json
+
 USER node
 
 EXPOSE 8080

@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { buildServer } from "./app";
 
 export { buildServer, type WishtunnelServer } from "./app";
@@ -20,7 +22,10 @@ const isMain = (() => {
 })();
 
 async function main(): Promise<void> {
-  const server = await buildServer();
+  // Only the real server gets a default file; embedders and tests choose their own.
+  const revocationsFile =
+    process.env.REVOCATIONS_FILE || join(homedir(), ".wishtunnel-server", "revocations.json");
+  const server = await buildServer({ revocationsFile });
 
   let closing = false;
   const shutdown = (signal: string): void => {

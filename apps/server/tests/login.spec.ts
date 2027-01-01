@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { signIn, renewToken, type LoginPrompt } from "../../cli/src/login";
 import { confirmationCode } from "../src/login";
@@ -212,6 +215,106 @@ describe("tokens", () => {
     (client as unknown as { send(message: object): void }).send({ type: "AUTH", token: other });
     expect((await failed).message).toContain("another account");
     await expect.poll(() => server.manager.tunnelCount).toBe(0);
+  });
+});
+
+describe("signing out everywhere", () => {
+  const signOut = ({ post, grant }: Awaited<ReturnType<typeof setup>>, claims = {}) =>
+    post("/logout", { grant: grant(undefined, { use: "logout", ...claims }) });
+  /** Token times are whole seconds, and a token from the same second is refused. */
+  const nextSecond = (): Promise<void> => sleep(1_050);
+
+  it("ends open tunnels and every token, and allows a new sign-in", async () => {
+    const ctx = await setup();
+    const { token, refreshToken } = await ctx.signedIn();
+    const other = await ctx.signedIn({ provider_id: "8" });
+    const mine = await ctx.connect({ token, renewToken: () => renewToken(ctx.ws, refreshToken) });
+    await ctx.connect({ token: other.token });
+    const closed = mine.next("error");
+
+    expect((await signOut(ctx)).status).toBe(200);
+    expect((await closed).message).toContain("you signed out in Telegram");
+    expect(ctx.server.manager.tunnelCount).toBe(1);
+    expect(await renewToken(ctx.ws, refreshToken)).toBeUndefined();
+    await expect(ctx.connect({ token })).rejects.toThrow("you signed out in Telegram");
+    expect(await renewToken(ctx.ws, other.refreshToken)).toBeDefined();
+
+    await nextSecond();
+    const again = await ctx.connect({ token: (await ctx.signedIn()).token });
+    expect(again.subdomain).toBe(mine.subdomain);
+  });
+
+  it("allows a new sign-in even if the bot's clock runs ahead", async () => {
+    const ctx = await setup();
+    const iat = Math.floor(Date.now() / 1000) + 20;
+    const ahead = { iat, exp: iat + 60 };
+    const old = await ctx.signedIn();
+    expect((await signOut(ctx, ahead)).status).toBe(200);
+    const fresh = await ctx.signedIn({ iat: iat + 1, exp: iat + 61 });
+    await ctx.connect({ token: fresh.token });
+    expect(await renewToken(ctx.ws, fresh.refreshToken)).toBeDefined();
+    expect(await renewToken(ctx.ws, old.refreshToken)).toBeUndefined();
+
+    const wrong = { iat: iat + 86_400, exp: iat + 86_460 };
+    expect((await signOut(ctx, wrong)).status).toBe(401);
+  });
+
+  it("voids an approval that was sent before it", async () => {
+    const ctx = await setup();
+    const { linkCode } = await ctx.begin();
+    const late = ctx.grant(linkCode);
+    await signOut(ctx);
+    expect((await ctx.post("/approve", { grant: late })).status).toBe(401);
+  });
+
+  it("also drops a sign-in that was approved but not collected", async () => {
+    const ctx = await setup();
+    const { deviceCode, linkCode } = await ctx.begin();
+    await ctx.post("/approve", { grant: ctx.grant(linkCode) });
+    await signOut(ctx);
+    expect((await ctx.post("/token", { deviceCode })).status).toBe(410);
+  });
+
+  it("is remembered after a restart", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "wishtunnel-"));
+    cleanups.push(() => rm(dir, { recursive: true }));
+    const revocationsFile = join(dir, "new", "revocations.json");
+    const before = await setup({ revocationsFile });
+    const { token, refreshToken } = await before.signedIn();
+    expect((await signOut(before)).status).toBe(200);
+    await before.server.close();
+
+    const after = await setup({ revocationsFile });
+    await expect(after.connect({ token })).rejects.toThrow("signed out");
+    expect(await renewToken(after.ws, refreshToken)).toBeUndefined();
+
+    await writeFile(revocationsFile, "{");
+    await expect(setup({ revocationsFile })).rejects.toThrow();
+  });
+
+  it("says so when it cannot be saved", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "wishtunnel-"));
+    cleanups.push(() => rm(dir, { recursive: true }));
+    const ctx = await setup({ revocationsFile: join(dir, "missing", "revocations.json") });
+    await rm(join(dir, "missing"), { recursive: true });
+    await writeFile(join(dir, "missing"), "");
+    const { token } = await ctx.signedIn();
+    expect((await signOut(ctx)).status).toBe(500);
+    await expect(ctx.connect({ token })).rejects.toThrow("signed out");
+  });
+
+  it.each([
+    ["a sign-in grant", { use: "login" }],
+    ["an access token", { use: "access", aud: "wishtunnel-server" }],
+    ["nobody in particular", { provider_id: undefined, sub: undefined }],
+  ])("is not done for %s", async (_name, claims) => {
+    expect((await signOut(await setup(), claims)).status).toBe(401);
+  });
+
+  it("cannot be used to sign in", async () => {
+    const { post, grant, begin } = await setup();
+    const { linkCode } = await begin();
+    expect((await post("/approve", { grant: grant(linkCode, { use: "logout" }) })).status).toBe(401);
   });
 });
 

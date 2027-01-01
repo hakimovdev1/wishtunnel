@@ -63,6 +63,8 @@ describe("defaults", () => {
       if (key.startsWith("jwt") && key !== "jwtClockToleranceSec" && key !== "jwtRequireExpiry") {
         continue;
       }
+      // Without a file sign-outs are kept in memory; the real server picks one.
+      if (key === "revocationsFile") continue;
       expect(value, key).toBeDefined();
     }
   });

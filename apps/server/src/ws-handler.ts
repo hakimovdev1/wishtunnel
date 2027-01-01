@@ -15,6 +15,7 @@ import { StreamMux, type Logger } from "@wishtunnel/utils";
 import { accountOf, scheduleTokenExpiry, verifyHs256Jwt, type JwtClaims } from "./auth";
 import type { ServerConfig } from "./config";
 import type { ConnectionManager } from "./connection-manager";
+import type { Revocations } from "./revocations";
 import { type Tunnel } from "./connection-manager";
 import {
   accountSubdomain,
@@ -38,6 +39,8 @@ export const TOKEN_HELP_URL = "https://t.me/wishtunnel_bot";
 /** Handshake must complete (HELLO -> [AUTH] -> REGISTER) within this window. */
 const HANDSHAKE_TIMEOUT_MS = 10_000;
 
+const SIGNED_OUT = "you signed out in Telegram";
+
 interface Session {
   socket: WebSocket;
   hello?: HelloMessage;
@@ -53,6 +56,7 @@ interface Session {
 export interface TunnelGatewayDeps {
   config: ServerConfig;
   manager: ConnectionManager;
+  revocations: Revocations;
   log: Logger;
 }
 
@@ -66,6 +70,7 @@ export class TunnelGateway {
   private readonly sessions = new Map<WebSocket, Session>();
   private readonly config: ServerConfig;
   private readonly manager: ConnectionManager;
+  private readonly revocations: Revocations;
   private readonly log: Logger;
   private heartbeatTimer?: NodeJS.Timeout;
   private accepting = true;
@@ -73,6 +78,7 @@ export class TunnelGateway {
   constructor(deps: TunnelGatewayDeps) {
     this.config = deps.config;
     this.manager = deps.manager;
+    this.revocations = deps.revocations;
     this.log = deps.log;
     this.wss = new WebSocketServer({
       noServer: true,
@@ -249,6 +255,7 @@ export class TunnelGateway {
   /** Why a correctly signed token is still not acceptable here, if so. */
   private rejectClaims(session: Session, claims: JwtClaims): string | undefined {
     if (claims.use !== undefined && claims.use !== "access") return "not an access token";
+    if (this.revocations.isRevoked(claims)) return SIGNED_OUT;
     // A live session may renew its token, but not change hands.
     if (session.tunnel && session.tunnel.owner !== accountOf(claims)) {
       return "token belongs to another account";
@@ -405,11 +412,16 @@ export class TunnelGateway {
 
   /** Retire a tunnel whose client has already come back on a new socket. */
   private supersede(previous: Tunnel): void {
-    const session = this.sessions.get(previous.socket);
-    if (session) session.tunnel = undefined;
-    abortTunnelStreams(previous);
-    this.manager.unregister(previous, { reserve: false });
+    this.detach(previous);
     previous.socket.terminate();
+  }
+
+  /** Take a tunnel offline right away, whatever its socket does next. */
+  private detach(tunnel: Tunnel): void {
+    const session = this.sessions.get(tunnel.socket);
+    if (session) session.tunnel = undefined;
+    abortTunnelStreams(tunnel);
+    this.manager.unregister(tunnel, { reserve: false });
   }
 
   /**
@@ -432,6 +444,18 @@ export class TunnelGateway {
       },
       { clockToleranceSec: this.config.jwtClockToleranceSec },
     );
+  }
+
+  /** Close everything an account has open, tunnels and half-finished handshakes alike. */
+  signOut(account: string): void {
+    for (const session of this.sessions.values()) {
+      if (accountOf(session.claims) !== account) continue;
+      // Do not rely on the client to hang up: it may be the thief's.
+      session.authenticated = false;
+      session.claims = undefined;
+      if (session.tunnel) this.detach(session.tunnel);
+      this.registerError(session.socket, `authentication failed: ${SIGNED_OUT}`);
+    }
   }
 
   private registerError(ws: WebSocket, reason: string): void {
