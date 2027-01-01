@@ -24,6 +24,10 @@ function openInBrowser(url: string): void {
   }
 }
 
+/** Whether there is somebody to ask; CI jobs and pipes cannot answer. */
+export const isInteractive = (): boolean =>
+  process.stdin.isTTY === true && process.stdout.isTTY === true;
+
 /** Renew the saved session. Undefined means the user has to sign in again. */
 export async function renewSavedToken(serverUrl: string): Promise<string | undefined> {
   const refreshToken = refreshTokenFor(await readCliConfig(), serverUrl);
@@ -110,8 +114,8 @@ export async function ensureToken(
     }
   }
 
-  // Non-interactive contexts (CI, pipes) cannot prompt; let the server decide.
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  // Nobody to ask; let the server decide.
+  if (!isInteractive()) {
     if (status) {
       console.error(
         chalk.yellow(`Your saved token has expired, get a new one from ${TOKEN_BOT_URL}`),

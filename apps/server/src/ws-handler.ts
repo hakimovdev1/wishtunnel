@@ -132,6 +132,8 @@ export class TunnelGateway {
     session.handshakeTimer.unref?.();
 
     ws.on("message", (data, isBinary) => {
+      // Whatever was still on its way when we hung up no longer matters.
+      if (ws.readyState !== ws.OPEN) return;
       let message: ProtocolMessage;
       try {
         if (isBinary && session.tunnel?.responses.flowControl) {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { refreshTokenFor, signIn } from "../src/login";
+import { explainAuthFailure, refreshTokenFor, signIn } from "../src/login";
 
 const SERVER = "wss://tunnel.test/_tunnel";
 afterEach(() => vi.unstubAllGlobals());
@@ -45,6 +45,26 @@ describe("signIn", () => {
     await signIn(SERVER, () => {});
     expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toBe("https://tunnel.test/_tunnel/login");
   });
+});
+
+describe("explainAuthFailure", () => {
+  const help = "you can get your token from https://t.me/wishtunnel_bot";
+
+  it.each([
+    [`registration failed: authentication failed: you signed out in Telegram, ${help}`, "/logout"],
+    [`registration failed: authentication failed: token expired, ${help}`, "has expired"],
+    [`registration failed: authentication failed: signature mismatch, ${help}`, "(signature mismatch)"],
+    [`registration failed: authentication required, ${help}`, "needs you to sign in"],
+  ])("explains %j", (message, expected) => {
+    const text = explainAuthFailure(message);
+    expect(text).toContain(expected);
+    expect(text).not.toContain("t.me");
+  });
+
+  it.each(["tunnel limit reached", 'subdomain "myapp" is already in use', "connect ECONNREFUSED"])(
+    "leaves %j alone",
+    (message) => expect(explainAuthFailure(`registration failed: ${message}`)).toBeUndefined(),
+  );
 });
 
 describe("refreshTokenFor", () => {

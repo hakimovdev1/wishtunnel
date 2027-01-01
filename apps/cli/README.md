@@ -46,7 +46,7 @@ Requires Node.js 22 or newer. The first time you run it, the CLI asks you to sig
 
 When there is no saved sign-in, `wishtunnel http` and `wishtunnel auth` show a link to the Telegram bot (`https://t.me/wishtunnel_bot`), a QR code for it, and a confirmation code. Open the link or scan the code, press Start in the bot, and check that the code the bot shows matches the one in your terminal. The CLI picks up the result by itself, so there is nothing to copy.
 
-A sign-in lasts 30 days (60 for VIP accounts). Access tokens renew in the background shortly before they expire, so a running tunnel is not interrupted. When a sign-in runs out, the tunnel closes and asks you to run `wishtunnel auth` again.
+A sign-in lasts 30 days (60 for VIP accounts). Access tokens renew in the background shortly before they expire, so a running tunnel is not interrupted. When a sign-in runs out or you sign out, the next `wishtunnel http` asks you to sign in and then opens the tunnel. A tunnel that is running at that moment closes.
 
 To sign out on every computer, send `/logout` to the bot. Your open tunnels close and all your earlier tokens stop working. Do this if you lose a computer or approved a sign-in that was not yours.
 

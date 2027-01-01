@@ -4,8 +4,8 @@ import { TunnelClient } from "../client";
 import { Dashboard } from "../dashboard";
 import { readCliConfig, resolveServerUrl } from "../config";
 import { copyToClipboard } from "../clipboard";
-import { refreshTokenFor } from "../login";
-import { ensureToken, renewSavedToken } from "../session";
+import { explainAuthFailure, refreshTokenFor } from "../login";
+import { ensureToken, isInteractive, renewSavedToken, signInInteractively } from "../session";
 import { findUpdate } from "../update-check";
 import { CLI_VERSION } from "../version";
 
@@ -27,12 +27,33 @@ export async function runHttp(portArg: string, options: HttpCommandOptions): Pro
   const config = await readCliConfig();
   const serverUrl = resolveServerUrl(options.server, config);
   const token = await ensureToken(config, serverUrl);
+
+  // From here on the process ends with the tunnel. The one way back is a saved
+  // sign-in that turns out to be void, e.g. after /logout in the bot.
+  const problem = await openTunnel(port, options, serverUrl, token);
+  console.log(chalk.yellow(`${problem} Sign in again to open the tunnel.`));
+  const freshToken = await signInInteractively(serverUrl);
+  if (freshToken) await openTunnel(port, options, serverUrl, freshToken, { isRetry: true });
+  process.exit(1);
+}
+
+/** Runs the tunnel until the process exits. Resolves if the user has to sign in first. */
+async function openTunnel(
+  port: number,
+  options: HttpCommandOptions,
+  serverUrl: string,
+  token: string | undefined,
+  { isRetry = false } = {},
+): Promise<string> {
   const canRenew = refreshTokenFor(await readCliConfig(), serverUrl) !== undefined;
 
   // ora would otherwise take over stdin, which the dashboard keys need.
   const text = `Connecting to wishtunnel servers (${serverUrl})...`;
   const spinner = ora({ text, discardStdin: false }).start();
   const dashboard = new Dashboard();
+
+  let needsSignIn!: (problem: string) => void;
+  const signInNeeded = new Promise<string>((resolve) => (needsSignIn = resolve));
 
   const client = new TunnelClient({
     serverUrl,
@@ -57,6 +78,7 @@ export async function runHttp(portArg: string, options: HttpCommandOptions): Pro
     dashboard.start(info, client.localTarget);
     if (previousUrl && previousUrl !== info.url) dashboard.setUrlChanged(previousUrl);
     if (!everConnected) {
+      listenForKeys();
       // Only now, so a slow registry can never hold up the tunnel.
       void findUpdate(CLI_VERSION).then((notice) => {
         if (notice) dashboard.setUpdateNotice(notice);
@@ -81,7 +103,7 @@ export async function runHttp(portArg: string, options: HttpCommandOptions): Pro
 
   client.on("error", (err) => {
     fatalError = err;
-    if (!everConnected) {
+    if (!everConnected && !explainAuthFailure(err.message)) {
       spinner.fail(chalk.red(err.message));
     }
   });
@@ -92,12 +114,21 @@ export async function runHttp(portArg: string, options: HttpCommandOptions): Pro
     dashboard.stop();
     spinner.stop();
     if (userExiting) return;
-    if (fatalError && everConnected) {
-      console.error(chalk.red(`\nTunnel closed: ${fatalError.message}`));
+    const problem = fatalError && explainAuthFailure(fatalError.message);
+    if (problem && !everConnected && !isRetry && isInteractive()) {
+      process.off("SIGINT", shutdown);
+      process.off("SIGTERM", shutdown);
+      needsSignIn(problem);
+      return;
     }
-    if (fatalError?.message.includes("authentication")) {
-      console.error(chalk.dim("Sign in again with: wishtunnel auth"));
+    // A running tunnel is not reopened by itself: after /logout that would
+    // undo what the user has just asked for.
+    if (everConnected && fatalError) {
+      console.error(chalk.red(`\nTunnel closed: ${problem ?? fatalError.message}`));
+    } else if (problem) {
+      console.error(chalk.red(problem));
     }
+    if (problem) console.error(chalk.dim("Sign in again with: wishtunnel auth"));
     process.exit(fatalError ? 1 : 0);
   });
 
@@ -114,7 +145,8 @@ export async function runHttp(portArg: string, options: HttpCommandOptions): Pro
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
 
-  if (process.stdin.isTTY && process.stdout.isTTY) {
+  const listenForKeys = (): void => {
+    if (!isInteractive()) return;
     // Raw mode delivers single keys, and Ctrl+C as a character, not a signal.
     process.stdin.setRawMode(true);
     process.stdin.resume();
@@ -126,7 +158,8 @@ export async function runHttp(portArg: string, options: HttpCommandOptions): Pro
         void copyToClipboard(publicUrl).then(() => dashboard.flash("URL copied."));
       }
     });
-  }
+  };
 
   client.start();
+  return signInNeeded;
 }

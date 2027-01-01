@@ -140,3 +140,17 @@ export function refreshTokenFor(config: CliConfig, serverUrl: string): string | 
   if (!config.refreshToken || config.refreshServer !== serverUrl) return undefined;
   return inspectToken(config.refreshToken)?.expired ? undefined : config.refreshToken;
 }
+
+/**
+ * What a rejected token means to the user, or undefined if the error is about
+ * something else. The server's own wording is made for logs and older CLIs.
+ */
+export function explainAuthFailure(message: string): string | undefined {
+  const reason = /authentication (?:failed: ([^,]*)|required)/.exec(message);
+  if (!reason) return undefined;
+  const why = reason[1];
+  if (why === undefined) return "This server needs you to sign in.";
+  if (/signed out/.test(why)) return "You signed out everywhere with /logout in Telegram.";
+  if (/expired/.test(why)) return "Your sign-in has expired.";
+  return `Your saved sign-in no longer works (${why}).`;
+}
