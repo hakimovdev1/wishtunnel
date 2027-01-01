@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** Version of the wire protocol spoken between CLI and server. */
 export const PROTOCOL_VERSION = "1.1.0";
@@ -116,13 +116,13 @@ export const registerMessageSchema = z.object({
     .max(63)
     .regex(/^[A-Za-z0-9-]+$/, "a subdomain is a single DNS label")
     .optional(),
-  tunnelId: z.string().uuid().optional(),
+  tunnelId: z.guid().optional(),
 });
 
 /** Server -> Client. */
 export const registerSuccessMessageSchema = z.object({
   type: z.literal("REGISTER_SUCCESS"),
-  tunnelId: z.string().uuid(),
+  tunnelId: z.guid(),
   subdomain: z.string().min(1).max(63),
   url: z
     .string()
@@ -147,7 +147,7 @@ export const registerErrorMessageSchema = z.object({
  */
 export const httpRequestMessageSchema = z.object({
   type: z.literal("HTTP_REQUEST"),
-  streamId: z.string().uuid(),
+  streamId: z.guid(),
   method: z.string().min(1).max(16).regex(TOKEN_RE, "invalid HTTP method"),
   path: z
     .string()
@@ -167,7 +167,7 @@ export const httpRequestMessageSchema = z.object({
 /** Client -> Server. Response head produced by the local service. */
 export const httpResponseMessageSchema = z.object({
   type: z.literal("HTTP_RESPONSE"),
-  streamId: z.string().uuid(),
+  streamId: z.guid(),
   status: z.number().int().min(100).max(599),
   headers: headersSchema,
 });
@@ -175,7 +175,7 @@ export const httpResponseMessageSchema = z.object({
 /** Bi-directional. Body bytes, base64-encoded for JSON transport. */
 export const dataChunkMessageSchema = z.object({
   type: z.literal("DATA_CHUNK"),
-  streamId: z.string().uuid(),
+  streamId: z.guid(),
   chunk: z
     .string()
     .max(Math.ceil(MAX_CHUNK_SIZE / 3) * 4 + 8)
@@ -189,14 +189,14 @@ export const dataChunkMessageSchema = z.object({
 /** Bi-directional. Terminates one direction of a multiplexed stream. */
 export const streamEndMessageSchema = z.object({
   type: z.literal("STREAM_END"),
-  streamId: z.string().uuid(),
+  streamId: z.guid(),
   error: z.boolean(),
 });
 
 /** Bi-directional. The receiver of a stream's body has room for more bytes. */
 export const windowUpdateMessageSchema = z.object({
   type: z.literal("WINDOW_UPDATE"),
-  streamId: z.string().uuid(),
+  streamId: z.guid(),
   bytes: z.number().int().positive().max(0x7fffffff),
 });
 

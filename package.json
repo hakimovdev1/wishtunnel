@@ -1,6 +1,6 @@
 {
   "name": "wishtunnel",
-  "version": "1.0.13",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "Wishtunnel — expose local servers to the public internet through secure multiplexed WebSocket tunnels.",

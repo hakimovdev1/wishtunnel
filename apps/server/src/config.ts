@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /** `z.coerce.boolean()` treats "false" as true, so parse the words ourselves. */
 const boolFromEnv = (defaultValue: boolean) =>
@@ -21,7 +21,7 @@ const intFromEnv = (defaultValue: number, min: number, max = Number.MAX_SAFE_INT
     .regex(/^\d+$/, "must be a whole number")
     .transform(Number)
     .pipe(z.number().int().min(min).max(max))
-    .default(String(defaultValue));
+    .prefault(String(defaultValue));
 
 /** A bare hostname: no scheme, port, path, wildcard, or whitespace. */
 const HOSTNAME_RE =
@@ -57,6 +57,8 @@ const envSchema = z.object({
     .string()
     .regex(/^https:\/\/t\.me\/[A-Za-z0-9_]{1,64}$/, "must look like https://t.me/your_bot")
     .default("https://t.me/wishtunnel_bot"),
+  /** Remembers who signed out everywhere (`/logout` in the bot) across restarts. */
+  REVOCATIONS_FILE: z.string().min(1).optional(),
   /** Lifetime of access tokens issued by CLI sign-in; the CLI renews them itself. */
   ACCESS_TOKEN_TTL_SEC: z.coerce.number().int().min(60).default(6 * 60 * 60),
   /** How long a CLI sign-in lasts before the user has to confirm again. */
@@ -99,6 +101,7 @@ export interface ServerConfig {
   jwtMaxLifetimeSec?: number;
   jwtVipMaxLifetimeSec: number;
   loginBotUrl: string;
+  revocationsFile?: string;
   accessTokenTtlSec: number;
   refreshTokenTtlSec: number;
   vipRefreshTokenTtlSec: number;
@@ -141,6 +144,7 @@ export function loadConfig(
     jwtMaxLifetimeSec: e.JWT_MAX_LIFETIME_SEC,
     jwtVipMaxLifetimeSec: e.JWT_VIP_MAX_LIFETIME_SEC,
     loginBotUrl: e.LOGIN_BOT_URL,
+    revocationsFile: e.REVOCATIONS_FILE,
     accessTokenTtlSec: e.ACCESS_TOKEN_TTL_SEC,
     refreshTokenTtlSec: e.REFRESH_TOKEN_TTL_SEC,
     vipRefreshTokenTtlSec: e.VIP_REFRESH_TOKEN_TTL_SEC,

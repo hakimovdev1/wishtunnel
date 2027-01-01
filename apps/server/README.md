@@ -34,6 +34,7 @@ Set `JWT_SECRET` on any public server. Without it, anyone who can reach the serv
 | `JWT_MAX_LIFETIME_SEC` | *(unset)* | If set, reject tokens whose `exp - iat` exceeds it, e.g. `21600` for 6h. Does not apply to VIP tokens |
 | `JWT_VIP_MAX_LIFETIME_SEC` | `5184000` (60 days) | The same limit for tokens whose `plan` is `vip` |
 | `LOGIN_BOT_URL` | `https://t.me/wishtunnel_bot` | Telegram bot that confirms CLI sign-ins. Must look like `https://t.me/<bot>` |
+| `REVOCATIONS_FILE` | `~/.wishtunnel-server/revocations.json` | Remembers who signed out with `/logout`. Keep it on persistent storage: if it is lost, signed-out tokens work again until they expire |
 | `ACCESS_TOKEN_TTL_SEC` | `21600` (6h) | Lifetime of access tokens issued by CLI sign-in. The CLI renews them itself |
 | `REFRESH_TOKEN_TTL_SEC` | `2592000` (30 days) | How long a CLI sign-in lasts |
 | `VIP_REFRESH_TOKEN_TTL_SEC` | `5184000` (60 days) | How long a VIP CLI sign-in lasts |
@@ -56,7 +57,7 @@ Set `JWT_SECRET` on any public server. Without it, anyone who can reach the serv
 - `wss://$DOMAIN/_tunnel` — CLI tunnel gateway
 - `POST https://$DOMAIN/_tunnel/login` — start a CLI sign-in (see [Sign-in](#sign-in))
 - `POST https://$DOMAIN/_tunnel/login/token`, `/refresh` — used by the CLI to collect and renew its tokens
-- `POST https://$DOMAIN/_tunnel/login/approve` — used by the Telegram bot only
+- `POST https://$DOMAIN/_tunnel/login/approve`, `/logout` — used by the Telegram bot only
 - `*.$DOMAIN/**` — proxied into the matching tunnel
 
 The login endpoints are served on the apex domain, not on a tunnel's subdomain. On a tunnel's subdomain the same paths are proxied to that tunnel like any other request.
@@ -71,7 +72,7 @@ With `JWT_SECRET` set, `POST /_tunnel/login` returns a link to the bot, a confir
 
 A pending sign-in expires after 10 minutes. Each client address (an IPv6 `/64` counts as one) may have 20 pending at once.
 
-Refresh tokens cannot be revoked one by one. To end every sign-in, change `JWT_SECRET`. That also changes every permanent tunnel name, and the bot must be updated to match.
+A user who sends `/logout` to the bot signs out everywhere: their open tunnels close, and every token issued to them until then is refused. A single sign-in cannot be revoked on its own. To end the sign-ins of all users, change `JWT_SECRET`. That also changes every permanent tunnel name, and the bot must be updated to match.
 
 **Self-hosting:** the CLI refuses to sign in through any server other than the official one if the bot link is the official bot. If you run your own server, run your own Telegram bot with the same `JWT_SECRET`, point it at your server with `TUNNEL_SERVER_URL`, and set `LOGIN_BOT_URL` on your server to that bot.
 
