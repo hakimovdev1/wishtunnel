@@ -1,7 +1,7 @@
 import chalk from "chalk";
 import Table from "cli-table3";
 import type { RequestLogEntry, TunnelInfo } from "@wishtunnel/types";
-import { CLI_VERSION } from "./client";
+import { CLI_VERSION } from "./version";
 
 const MAX_ROWS = 10;
 const RENDER_THROTTLE_MS = 80;
@@ -18,6 +18,13 @@ export class Dashboard {
   private statusDetail = "";
   private info?: TunnelInfo;
   private forwardingTarget = "";
+  private localReachable = true;
+  private urlNotice = "";
+  private updateNotice = "";
+  private painted = false;
+  private qr = "";
+  private flashText = "";
+  private flashTimer?: NodeJS.Timeout;
   private renderTimer?: NodeJS.Timeout;
   private startedAt = 0;
   private totalRequests = 0;
@@ -25,11 +32,56 @@ export class Dashboard {
   private readonly isTty = process.stdout.isTTY === true;
 
   start(info: TunnelInfo, forwardingTarget: string): void {
+    if (this.info && this.info.url !== info.url) this.qr = "";
     this.info = info;
     this.forwardingTarget = forwardingTarget;
     this.status = "online";
     if (this.startedAt === 0) this.startedAt = Date.now();
     this.render(true);
+  }
+
+  /** Show or hide the public URL as a QR code, to open it on a phone. */
+  async toggleQr(): Promise<void> {
+    if (this.qr || !this.info) this.qr = "";
+    else {
+      const { renderUnicodeCompact } = await import("uqr");
+      this.qr = renderUnicodeCompact(this.info.url, { border: 1 });
+    }
+    this.render(true);
+  }
+
+  /** A short confirmation that disappears by itself. */
+  flash(text: string): void {
+    this.flashText = text;
+    clearTimeout(this.flashTimer);
+    this.flashTimer = setTimeout(() => {
+      this.flashText = "";
+      this.render(true);
+    }, 2_000);
+    this.render(true);
+  }
+
+  /** Show whether the local app is up, and where requests are sent. */
+  setLocal(reachable: boolean, target: string): void {
+    const changed = reachable !== this.localReachable;
+    this.localReachable = reachable;
+    this.forwardingTarget = target;
+    if (!this.info) return;
+    if (this.isTty) this.render(true);
+    else if (changed) console.log(reachable ? `${target} is up` : localDownText(target));
+  }
+
+  /** The server could not give the old address back after a reconnect. */
+  setUrlChanged(previousUrl: string): void {
+    this.urlNotice = `Your public URL changed (it was ${previousUrl}).`;
+    if (this.isTty) this.render(true);
+    else console.log(this.urlNotice);
+  }
+
+  setUpdateNotice(text: string): void {
+    this.updateNotice = text;
+    if (this.isTty) this.render(true);
+    else console.error(text);
   }
 
   setStatus(status: DashboardStatus, detail = ""): void {
@@ -54,6 +106,7 @@ export class Dashboard {
 
   stop(): void {
     if (this.renderTimer) clearTimeout(this.renderTimer);
+    clearTimeout(this.flashTimer);
   }
 
   private render(immediate = false): void {
@@ -74,6 +127,7 @@ export class Dashboard {
   private renderPlain(): void {
     if (this.status === "online" && this.info) {
       console.log(`wishtunnel online: ${this.info.url} -> ${this.forwardingTarget}`);
+      if (!this.localReachable) console.log(localDownText(this.forwardingTarget));
     } else {
       console.log(`wishtunnel ${this.status}${this.statusDetail ? `: ${this.statusDetail}` : ""}`);
     }
@@ -108,6 +162,11 @@ export class Dashboard {
           : ""
       }`,
     );
+    if (this.urlNotice) out.push("", chalk.yellow(`  ${this.urlNotice}`));
+    if (this.info && !this.localReachable) {
+      out.push("", chalk.yellow(`  ${localDownText(this.forwardingTarget)}`));
+    }
+    if (this.qr) out.push("", this.qr.replace(/^/gm, "  "));
     out.push("");
     out.push(chalk.bold(`  Connections ${chalk.dim(`(last ${MAX_ROWS})`)}`));
 
@@ -131,12 +190,22 @@ export class Dashboard {
     }
     out.push(table.toString());
     out.push("");
-    out.push(chalk.dim("  Press Ctrl+C to stop the tunnel."));
+    const keys = `  c copy URL   q ${this.qr ? "hide" : "show"} QR code   Ctrl+C stop`;
+    out.push(chalk.dim(keys) + (this.flashText ? `   ${chalk.green(this.flashText)}` : ""));
 
-    // Clear screen + scrollback, repaint from the top-left.
-    process.stdout.write("\x1b[2J\x1b[3J\x1b[H");
-    process.stdout.write(`${out.join("\n")}\n`);
+    if (this.updateNotice) out.push("", chalk.dim(`  ${this.updateNotice}`));
+
+    // Clear the screen once, then repaint in place: no flicker, and whatever
+    // was in the user's scrollback stays there.
+    const start = this.painted ? "\x1b[H" : "\x1b[2J\x1b[H";
+    this.painted = true;
+    const body = out.join("\n").replaceAll("\n", "\x1b[K\n");
+    process.stdout.write(`${start}${body}\x1b[K\n\x1b[J`);
   }
+}
+
+function localDownText(target: string): string {
+  return `Nothing is running on ${target} yet. Start your app, requests will go through as soon as it is up.`;
 }
 
 /** `3661000` -> `1h 1m 1s`; hours are omitted until the first full hour. */

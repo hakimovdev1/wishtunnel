@@ -23,6 +23,10 @@ export interface RequestLogEntry {
 /** Shape of ~/.wishtunnel/config.json. */
 export interface CliConfig {
   token?: string;
+  /** Gets new access tokens without asking the user. */
+  refreshToken?: string;
+  /** The server that issued `refreshToken`, the only one it may be sent to. */
+  refreshServer?: string;
   serverUrl?: string;
 }
 

@@ -1,5 +1,3 @@
-import chalk from "chalk";
-
 /** npm registry endpoint for the latest published version of this CLI. */
 const REGISTRY_URL = "https://registry.npmjs.org/@wishtunnel/cli/latest";
 
@@ -22,30 +20,20 @@ export function isNewerVersion(latest: string, current: string): boolean {
 }
 
 /**
- * Fire-and-forget check against the npm registry for a newer @wishtunnel/cli.
- * Never throws and never blocks the caller — a slow, offline, or failing
- * registry is silently ignored, since this is a courtesy notice, not
- * something any tunnel operation depends on.
+ * Ask the npm registry for a newer @wishtunnel/cli and describe it, or return
+ * undefined when there is none. Never throws: a slow, offline, or failing
+ * registry is ignored, since this is a courtesy notice, not something any
+ * tunnel operation depends on.
  */
-export function notifyIfOutdated(currentVersion: string): void {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
-
-  fetch(REGISTRY_URL, { signal: controller.signal })
-    .then((res) => (res.ok ? (res.json() as Promise<{ version?: string }>) : undefined))
-    .then((data) => {
-      const latest = data?.version;
-      if (latest && isNewerVersion(latest, currentVersion)) {
-        console.error(
-          chalk.yellow(
-            `\nA new version of wishtunnel is available: ${currentVersion} → ${latest}\n` +
-              `Run: npm install -g @wishtunnel/cli@latest\n`,
-          ),
-        );
-      }
-    })
-    .catch(() => {
-      // Offline, timed out, or the registry is down — not worth bothering the user about.
-    })
-    .finally(() => clearTimeout(timer));
+export async function findUpdate(currentVersion: string): Promise<string | undefined> {
+  try {
+    const res = await fetch(REGISTRY_URL, { signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
+    if (!res.ok) return undefined;
+    const latest = ((await res.json()) as { version?: unknown }).version;
+    if (typeof latest !== "string" || !/^\d+\.\d+\.\d+$/.test(latest)) return undefined;
+    if (!isNewerVersion(latest, currentVersion)) return undefined;
+    return `Update available: ${currentVersion} → ${latest}. Run: npm install -g @wishtunnel/cli@latest`;
+  } catch {
+    return undefined;
+  }
 }

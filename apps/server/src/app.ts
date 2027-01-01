@@ -1,9 +1,11 @@
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { createLogger, type Logger } from "@wishtunnel/utils";
 import { loadConfig, type ServerConfig } from "./config";
 import { ConnectionManager } from "./connection-manager";
+import { LOGIN_PATH, LoginService, handleLoginRequest } from "./login";
 import { handleProxyRequest } from "./proxy";
+import { extractSubdomain, isValidSubdomain } from "./subdomains";
 import { TunnelGateway } from "./ws-handler";
 
 export interface WishtunnelServer {
@@ -29,12 +31,24 @@ export async function buildServer(
   const manager = new ConnectionManager(log, config.reconnectGraceMs);
   const gateway = new TunnelGateway({ config, manager, log });
 
+  const login = new LoginService(config);
+
   let shuttingDown = false;
+
+  /** Sign-in lives on the server's own hostname, never on a tunnel's. */
+  const isLoginRequest = (request: FastifyRequest): boolean => {
+    const path = request.url.split("?", 1)[0] ?? "";
+    if (path !== LOGIN_PATH && !path.startsWith(`${LOGIN_PATH}/`)) return false;
+    const label = extractSubdomain(request.headers.host, config.domain);
+    return label === null || !isValidSubdomain(label);
+  };
 
   const fastify = Fastify({
     logger: false,
     // We stream bodies through the tunnel ourselves; never buffer or parse.
     bodyLimit: config.maxBodyBytes,
+    // Empty means "trust nobody": use the socket's own address.
+    trustProxy: config.trustProxy.trim() || false,
     return503OnClosing: true,
   });
 
@@ -50,7 +64,13 @@ export async function buildServer(
     max: config.rateLimitMax,
     timeWindow: config.rateLimitWindowMs,
     // Rate-limit per tunnel: one hot tunnel must not starve its neighbors.
-    keyGenerator: (request) => request.headers.host ?? request.ip,
+    // Sign-in is shared by everyone, so there it is per visitor.
+    // Keyed by the parsed name: "Host" spelled another way is the same tunnel.
+    keyGenerator: (request) => {
+      if (isLoginRequest(request)) return `login:${request.ip}`;
+      const label = extractSubdomain(request.headers.host, config.domain);
+      return label === null ? `ip:${request.ip}` : `tunnel:${label}`;
+    },
   });
 
   fastify.addHook("onRequest", async (request, reply) => {
@@ -69,12 +89,19 @@ export async function buildServer(
     isShuttingDown: () => shuttingDown,
   };
 
-  fastify.all("/", (request, reply) => handleProxyRequest(request, reply, proxyDeps));
-  fastify.all("/*", (request, reply) => handleProxyRequest(request, reply, proxyDeps));
+  const handle = (request: FastifyRequest, reply: FastifyReply): Promise<void> =>
+    isLoginRequest(request)
+      ? handleLoginRequest(request, reply, login)
+      : handleProxyRequest(request, reply, proxyDeps);
+  fastify.all("/", handle);
+  fastify.all("/*", handle);
 
   const listen = async (): Promise<string> => {
     const address = await fastify.listen({ port: config.port, host: config.host });
     gateway.attach(fastify.server);
+    if (!config.jwtSecret) {
+      log.warn("JWT_SECRET is not set: anyone who can reach this server can open a tunnel");
+    }
     log.info({ address }, "wishtunnel server listening");
     return address;
   };

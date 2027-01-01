@@ -2,21 +2,29 @@ import { randomUUID } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
+  CAPABILITIES,
   MessageParser,
   ProtocolError,
+  decodeDataFrame,
   encodeMessage,
   type ProtocolMessage,
   type HelloMessage,
   type RegisterMessage,
 } from "@wishtunnel/protocol";
-import { StreamRegistry, type Logger } from "@wishtunnel/utils";
-import { scheduleTokenExpiry, verifyHs256Jwt, type JwtClaims } from "./auth";
+import { StreamMux, type Logger } from "@wishtunnel/utils";
+import { accountOf, scheduleTokenExpiry, verifyHs256Jwt, type JwtClaims } from "./auth";
 import type { ServerConfig } from "./config";
 import type { ConnectionManager } from "./connection-manager";
 import { type Tunnel } from "./connection-manager";
-import { generateSubdomain, isValidSubdomain } from "./subdomains";
+import {
+  accountSubdomain,
+  generateSubdomain,
+  isGeneratedSubdomain,
+  isValidSubdomain,
+} from "./subdomains";
 import {
   abortTunnelStreams,
+  handleProxyUpgrade,
   onTunnelDataChunk,
   onTunnelHttpResponse,
   onTunnelStreamEnd,
@@ -82,7 +90,16 @@ export class TunnelGateway {
         socket.destroy();
         return;
       }
-      if (pathname !== TUNNEL_WS_PATH || !this.accepting) {
+      if (pathname !== TUNNEL_WS_PATH && this.accepting) {
+        handleProxyUpgrade(request, socket, head, {
+          config: this.config,
+          manager: this.manager,
+          log: this.log,
+          isShuttingDown: () => !this.accepting,
+        });
+        return;
+      }
+      if (!this.accepting) {
         socket.write("HTTP/1.1 404 Not Found\r\nconnection: close\r\n\r\n");
         socket.destroy();
         return;
@@ -108,9 +125,14 @@ export class TunnelGateway {
     }, HANDSHAKE_TIMEOUT_MS);
     session.handshakeTimer.unref?.();
 
-    ws.on("message", (data) => {
+    ws.on("message", (data, isBinary) => {
       let message: ProtocolMessage;
       try {
+        if (isBinary && session.tunnel?.responses.flowControl) {
+          const { streamId, chunk } = decodeDataFrame(data);
+          session.tunnel.responses.write(streamId, chunk);
+          return;
+        }
         message = this.parser.parse(data);
       } catch (err) {
         // Malicious or corrupt payload: cut the connection immediately.
@@ -157,11 +179,14 @@ export class TunnelGateway {
           maxLifetimeSec: this.config.jwtMaxLifetimeSec,
           vipMaxLifetimeSec: this.config.jwtVipMaxLifetimeSec,
         });
-        if (!result.valid) {
-          this.log.warn({ reason: result.reason }, "rejected AUTH token");
+        const rejection = result.valid
+          ? this.rejectClaims(session, result.payload)
+          : result.reason;
+        if (!result.valid || rejection) {
+          this.log.warn({ reason: rejection }, "rejected AUTH token");
           this.send(session.socket, {
             type: "REGISTER_ERROR",
-            reason: `authentication failed: ${result.reason}, you can get your token from ${TOKEN_HELP_URL}`,
+            reason: `authentication failed: ${rejection}, you can get your token from ${TOKEN_HELP_URL}`,
           });
           session.socket.close(1008, "authentication failed");
           return;
@@ -197,6 +222,10 @@ export class TunnelGateway {
         if (session.tunnel) onTunnelStreamEnd(session.tunnel, message);
         return;
 
+      case "WINDOW_UPDATE":
+        session.tunnel?.responses.grant(message.streamId, message.bytes);
+        return;
+
       case "PING":
         this.send(session.socket, { type: "PONG", ts: message.ts });
         return;
@@ -215,6 +244,25 @@ export class TunnelGateway {
         session.socket.close(1008, "unexpected message");
         return;
     }
+  }
+
+  /** Why a correctly signed token is still not acceptable here, if so. */
+  private rejectClaims(session: Session, claims: JwtClaims): string | undefined {
+    if (claims.use !== undefined && claims.use !== "access") return "not an access token";
+    // A live session may renew its token, but not change hands.
+    if (session.tunnel && session.tunnel.owner !== accountOf(claims)) {
+      return "token belongs to another account";
+    }
+    return undefined;
+  }
+
+  /** The account's own names, in the order they are handed out. */
+  private *namesOf(owner: string | undefined): Generator<string> {
+    const { jwtSecret, maxTunnelsPerUser, vipMaxTunnelsPerUser } = this.config;
+    if (!owner || !jwtSecret) return;
+    // A few spare ones, in case another account is already using a name.
+    const count = Math.max(maxTunnelsPerUser, vipMaxTunnelsPerUser) + 5;
+    for (let index = 0; index < count; index++) yield accountSubdomain(owner, index, jwtSecret);
   }
 
   private handleRegister(session: Session, message: RegisterMessage): void {
@@ -237,11 +285,41 @@ export class TunnelGateway {
       return;
     }
 
+    const owner = accountOf(session.claims);
     let subdomain: string | undefined;
+    let tunnelId: string = randomUUID();
+    let resumed = false;
 
-    // 1. A reconnecting client reclaims its reserved subdomain.
+    // 1. A reconnecting client reclaims its subdomain. Its previous socket may
+    //    still look alive here: a dropped link is only noticed after missed
+    //    heartbeats, long after the client is back.
     if (message.tunnelId) {
-      subdomain = this.manager.claimReservation(message.tunnelId);
+      const previous = this.manager.getByTunnelId(message.tunnelId);
+      if (!previous) {
+        subdomain = this.manager.claimReservation(message.tunnelId, owner);
+        // An id reserved for someone else must not be adopted: registering
+        // under it would release their reservation.
+        if (subdomain || !this.manager.hasReservation(message.tunnelId)) {
+          tunnelId = message.tunnelId;
+        }
+      } else if (previous.owner === owner) {
+        tunnelId = message.tunnelId;
+        subdomain = previous.subdomain;
+        resumed = true;
+        this.supersede(previous);
+      }
+    }
+
+    const limit =
+      session.claims?.plan === "vip"
+        ? this.config.vipMaxTunnelsPerUser
+        : this.config.maxTunnelsPerUser;
+    if (owner && !resumed && this.manager.countOwnedBy(owner) >= limit) {
+      this.registerError(
+        ws,
+        `tunnel limit reached: your account already has ${limit} open, close one and try again`,
+      );
+      return;
     }
 
     // 2. Otherwise honor an explicit request if valid and free.
@@ -252,12 +330,17 @@ export class TunnelGateway {
         this.registerError(ws, reason);
         return;
       }
+      if (owner && isGeneratedSubdomain(requested) && ![...this.namesOf(owner)].includes(requested)) {
+        // It may be the permanent address of a user who is offline right now.
+        this.registerError(ws, `subdomain "${requested}" belongs to another account`);
+        return;
+      }
       const state = this.manager.subdomainState(requested);
       if (state === "active") {
         this.registerError(ws, `subdomain "${requested}" is already in use`);
         return;
       }
-      if (state === "reserved") {
+      if (state === "reserved" && !this.manager.releaseOwnReservation(requested, owner)) {
         this.registerError(
           ws,
           `subdomain "${requested}" is held for a recently disconnected tunnel; try again in a minute`,
@@ -267,22 +350,43 @@ export class TunnelGateway {
       subdomain = requested;
     }
 
-    // 3. Fall back to a generated name.
+    // 3. An account's tunnels get the same names every time.
+    if (!subdomain) {
+      for (const name of this.namesOf(owner)) {
+        this.manager.releaseOwnReservation(name, owner);
+        if (!this.manager.isSubdomainAvailable(name)) continue;
+        subdomain = name;
+        break;
+      }
+    }
+
+    // 4. Fall back to a random name.
     if (!subdomain) {
       do {
         subdomain = generateSubdomain();
       } while (!this.manager.isSubdomainAvailable(subdomain));
     }
 
-    const tunnelId = message.tunnelId ?? randomUUID();
+    const offered = new Set(session.hello.capabilities);
+    const agreed = Object.values(CAPABILITIES).filter((name) => offered.has(name));
+    const responses = new StreamMux(ws, {
+      idleTimeoutMs: this.config.streamIdleTimeoutMs,
+      onlyWhenStalled: true,
+    });
+    responses.flowControl = agreed.includes(CAPABILITIES.streams);
+
     const tunnel: Tunnel = {
       tunnelId,
       subdomain,
+      owner,
       url: `${this.config.publicScheme}://${subdomain}.${this.config.domain}`,
       protocol: session.hello.protocol,
       socket: ws,
-      responses: new StreamRegistry({ idleTimeoutMs: this.config.streamIdleTimeoutMs }),
+      responses,
       pending: new Map(),
+      supportsWebSocket: agreed.includes(CAPABILITIES.websocket),
+      upgraded: new Set(),
+      upgradeRate: { count: 0, resetAt: 0 },
       missedPongs: 0,
     };
 
@@ -295,7 +399,17 @@ export class TunnelGateway {
       tunnelId,
       subdomain,
       url: tunnel.url,
+      ...(agreed.length > 0 && { capabilities: agreed }),
     });
+  }
+
+  /** Retire a tunnel whose client has already come back on a new socket. */
+  private supersede(previous: Tunnel): void {
+    const session = this.sessions.get(previous.socket);
+    if (session) session.tunnel = undefined;
+    abortTunnelStreams(previous);
+    this.manager.unregister(previous, { reserve: false });
+    previous.socket.terminate();
   }
 
   /**

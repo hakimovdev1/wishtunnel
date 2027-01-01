@@ -30,7 +30,7 @@ const HOSTNAME_RE =
 const envSchema = z.object({
   PORT: intFromEnv(8080, 0, 65535),
   HOST: z.string().min(1).default("0.0.0.0"),
-  /** Apex domain tunnels hang off of, e.g. `wishtunnel.com`. */
+  /** Apex domain tunnels hang off of, e.g. `tunnel.wishdevs.uz`. */
   DOMAIN: z
     .string()
     .transform((value) => value.replace(/^[ \t]+|[ \t]+$/g, "").toLowerCase())
@@ -52,6 +52,25 @@ const envSchema = z.object({
   JWT_MAX_LIFETIME_SEC: z.coerce.number().int().positive().optional(),
   /** Lifetime cap for a token whose `plan` claim is `vip`, instead of JWT_MAX_LIFETIME_SEC. */
   JWT_VIP_MAX_LIFETIME_SEC: z.coerce.number().int().positive().default(60 * 24 * 60 * 60),
+  /** The Telegram bot that confirms sign-ins for this server. */
+  LOGIN_BOT_URL: z
+    .string()
+    .regex(/^https:\/\/t\.me\/[A-Za-z0-9_]{1,64}$/, "must look like https://t.me/your_bot")
+    .default("https://t.me/wishtunnel_bot"),
+  /** Lifetime of access tokens issued by CLI sign-in; the CLI renews them itself. */
+  ACCESS_TOKEN_TTL_SEC: z.coerce.number().int().min(60).default(6 * 60 * 60),
+  /** How long a CLI sign-in lasts before the user has to confirm again. */
+  REFRESH_TOKEN_TTL_SEC: z.coerce.number().int().min(60).default(30 * 24 * 60 * 60),
+  VIP_REFRESH_TOKEN_TTL_SEC: z.coerce.number().int().min(60).default(60 * 24 * 60 * 60),
+  /** Tunnels one account may have open at the same time. */
+  MAX_TUNNELS_PER_USER: z.coerce.number().int().positive().default(3),
+  VIP_MAX_TUNNELS_PER_USER: z.coerce.number().int().positive().default(10),
+  /**
+   * Peers whose X-Forwarded-For is believed when working out the visitor's IP:
+   * a comma-separated list of addresses, CIDR ranges, or the presets below.
+   * The default covers a reverse proxy on the same host or private network.
+   */
+  TRUST_PROXY: z.string().default("loopback,linklocal,uniquelocal"),
   MAX_BODY_BYTES: z.coerce.number().int().positive().default(64 * 1024 * 1024),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(1_000),
@@ -79,6 +98,13 @@ export interface ServerConfig {
   jwtRequireExpiry: boolean;
   jwtMaxLifetimeSec?: number;
   jwtVipMaxLifetimeSec: number;
+  loginBotUrl: string;
+  accessTokenTtlSec: number;
+  refreshTokenTtlSec: number;
+  vipRefreshTokenTtlSec: number;
+  maxTunnelsPerUser: number;
+  vipMaxTunnelsPerUser: number;
+  trustProxy: string;
   maxBodyBytes: number;
   rateLimitMax: number;
   rateLimitWindowMs: number;
@@ -114,6 +140,13 @@ export function loadConfig(
     jwtRequireExpiry: e.JWT_REQUIRE_EXP,
     jwtMaxLifetimeSec: e.JWT_MAX_LIFETIME_SEC,
     jwtVipMaxLifetimeSec: e.JWT_VIP_MAX_LIFETIME_SEC,
+    loginBotUrl: e.LOGIN_BOT_URL,
+    accessTokenTtlSec: e.ACCESS_TOKEN_TTL_SEC,
+    refreshTokenTtlSec: e.REFRESH_TOKEN_TTL_SEC,
+    vipRefreshTokenTtlSec: e.VIP_REFRESH_TOKEN_TTL_SEC,
+    maxTunnelsPerUser: e.MAX_TUNNELS_PER_USER,
+    vipMaxTunnelsPerUser: e.VIP_MAX_TUNNELS_PER_USER,
+    trustProxy: e.TRUST_PROXY,
     maxBodyBytes: e.MAX_BODY_BYTES,
     rateLimitMax: e.RATE_LIMIT_MAX,
     rateLimitWindowMs: e.RATE_LIMIT_WINDOW_MS,

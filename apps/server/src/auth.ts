@@ -22,6 +22,11 @@ export interface JwtClaims {
   plan?: string;
   /** Display name of the principal. */
   name?: string;
+  /** Id of the account at `provider`; unlike a username it never changes. */
+  provider?: string;
+  provider_id?: string;
+  /** What the token is for. Absent on tokens the bot hands out directly. */
+  use?: string;
   /** Any additional claims travel through untouched. */
   [claim: string]: unknown;
 }
@@ -174,6 +179,23 @@ export function verifyHs256Jwt(
   }
 
   return { valid: true, payload: claims };
+}
+
+export function signHs256Jwt(claims: JwtClaims, secret: string): string {
+  const encode = (value: unknown): string =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const head = `${encode({ alg: "HS256", typ: "JWT" })}.${encode(claims)}`;
+  return `${head}.${createHmac("sha256", secret).update(head).digest("base64url")}`;
+}
+
+/**
+ * Stable identity of the person behind a token. `sub` contains the Telegram
+ * username, so on its own it would make a renamed user a stranger.
+ */
+export function accountOf(claims: JwtClaims | undefined): string | undefined {
+  if (!claims) return undefined;
+  if (claims.provider && claims.provider_id) return `${claims.provider}:${claims.provider_id}`;
+  return claims.sub;
 }
 
 /**

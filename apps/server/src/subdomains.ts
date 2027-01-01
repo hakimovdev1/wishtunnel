@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from "node:crypto";
+import { createHmac, randomBytes, randomInt } from "node:crypto";
 
 /** Labels we never hand out to tunnels. */
 export const RESERVED_SUBDOMAINS: ReadonlySet<string> = new Set([
@@ -139,6 +139,24 @@ export function generateSubdomain(): string {
   const noun = NOUNS[randomInt(NOUNS.length)] ?? "otter";
   const suffix = randomBytes(2).toString("hex");
   return `${adjective}-${noun}-${suffix}`;
+}
+
+/**
+ * The `index`-th name of an account: always the same for the same account and
+ * server secret, so a user keeps their URL without us storing anything.
+ */
+export function accountSubdomain(account: string, index: number, secret: string): string {
+  const digest = createHmac("sha256", secret).update(`subdomain:${index}:${account}`).digest();
+  const adjective = ADJECTIVES[digest.readUInt16BE(0) % ADJECTIVES.length] ?? "swift";
+  const noun = NOUNS[digest.readUInt16BE(2) % NOUNS.length] ?? "otter";
+  return `${adjective}-${noun}-${digest.toString("hex", 4, 6)}`;
+}
+
+const GENERATED_RE = new RegExp(`^(?:${ADJECTIVES.join("|")})-(?:${NOUNS.join("|")})-[0-9a-f]{4}$`);
+
+/** Whether a name has the shape we assign, and so may be somebody's own. */
+export function isGeneratedSubdomain(subdomain: string): boolean {
+  return GENERATED_RE.test(subdomain);
 }
 
 /** The character set of a single DNS label, before any policy is applied. */

@@ -1,24 +1,26 @@
 import chalk from "chalk";
-import { password } from "@inquirer/prompts";
-import { CONFIG_PATH, TOKEN_BOT_URL, readCliConfig, writeCliConfig } from "../config";
+import {
+  CONFIG_PATH,
+  TOKEN_BOT_URL,
+  readCliConfig,
+  resolveServerUrl,
+  writeCliConfig,
+} from "../config";
+import { signInInteractively } from "../session";
 import { formatDuration, inspectToken } from "../token";
 
-export async function runAuth(tokenArg: string | undefined): Promise<void> {
-  let token = tokenArg?.trim();
+export async function runAuth(
+  tokenArg: string | undefined,
+  options: { server?: string } = {},
+): Promise<void> {
+  const config = await readCliConfig();
+  const token = tokenArg?.trim();
 
   if (!token) {
-    console.log(`Get a token from our Telegram bot: ${chalk.cyan(TOKEN_BOT_URL)}`);
-    token = (
-      await password({
-        message: "Paste your wishtunnel auth token:",
-        mask: "*",
-      })
-    ).trim();
-  }
-
-  if (!token) {
-    console.error(chalk.red("No token provided."));
-    process.exitCode = 1;
+    const serverUrl = resolveServerUrl(options.server, config);
+    if (!(await signInInteractively(serverUrl))) {
+      console.log(chalk.dim(`No token was saved for ${serverUrl}.`));
+    }
     return;
   }
 
@@ -32,8 +34,9 @@ export async function runAuth(tokenArg: string | undefined): Promise<void> {
     return;
   }
 
-  const config = await readCliConfig();
-  await writeCliConfig({ ...config, token });
+  // A pasted token may belong to another account than the saved sign-in,
+  // which would otherwise quietly take over at the next renewal.
+  await writeCliConfig({ serverUrl: config.serverUrl, token });
   console.log(chalk.green("✔ Token saved."));
   if (status) {
     console.log(chalk.dim(`  valid for ${formatDuration(status.remainingMs)}`));

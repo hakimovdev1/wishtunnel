@@ -1,7 +1,19 @@
 import { z } from "zod";
 
 /** Version of the wire protocol spoken between CLI and server. */
-export const PROTOCOL_VERSION = "1.0.0";
+export const PROTOCOL_VERSION = "1.1.0";
+
+/**
+ * Optional features, announced by the CLI in HELLO and answered by the server
+ * in REGISTER_SUCCESS with the ones both sides support. Neither side may use a
+ * feature that was not agreed, so releases before 1.1 keep working unchanged.
+ */
+export const CAPABILITIES = {
+  /** Bodies as binary frames (see frames.ts), paced by WINDOW_UPDATE. */
+  streams: "streams",
+  /** HTTP_REQUEST may carry `upgrade`, answered with status 101. */
+  websocket: "websocket",
+} as const;
 
 /**
  * Maximum raw (pre-base64) payload size of a single DATA_CHUNK message.
@@ -70,8 +82,11 @@ export const headersSchema = z
   );
 export type WireHeaders = z.infer<typeof headersSchema>;
 
-export const tunnelProtocolSchema = z.enum(["http", "tcp"]);
-export type TunnelProtocol = z.infer<typeof tunnelProtocolSchema>;
+/** Spelled out rather than inferred, so the CLI's public types do not need zod. */
+export type TunnelProtocol = "http" | "tcp";
+export const tunnelProtocolSchema = z.enum(["http", "tcp"]) satisfies z.ZodType<TunnelProtocol>;
+
+const capabilitiesSchema = z.array(z.string().min(1).max(32).regex(PRINTABLE_RE)).max(32);
 
 /** Client -> Server. First message of every session. */
 export const helloMessageSchema = z.object({
@@ -79,6 +94,7 @@ export const helloMessageSchema = z.object({
   version: z.string().min(1).max(32).regex(PRINTABLE_RE),
   os: z.string().min(1).max(64).regex(PRINTABLE_RE),
   protocol: tunnelProtocolSchema,
+  capabilities: capabilitiesSchema.optional(),
 });
 
 /** Client -> Server. Optional for anonymous tunnels. */
@@ -112,6 +128,7 @@ export const registerSuccessMessageSchema = z.object({
     .string()
     .url()
     .refine((value) => /^https?:\/\//i.test(value), "tunnel urls are http(s) only"),
+  capabilities: capabilitiesSchema.optional(),
 });
 
 /** Server -> Client. */
@@ -140,6 +157,11 @@ export const httpRequestMessageSchema = z.object({
     .regex(REQUEST_TARGET_RE, "path must not contain control characters or spaces"),
   headers: headersSchema,
   query: z.string().max(8192).regex(REQUEST_TARGET_RE, "invalid query string"),
+  /**
+   * The visitor wants to switch protocols. After a 101 response both bodies
+   * carry the raw bytes of the upgraded connection.
+   */
+  upgrade: z.literal("websocket").optional(),
 });
 
 /** Client -> Server. Response head produced by the local service. */
@@ -171,6 +193,13 @@ export const streamEndMessageSchema = z.object({
   error: z.boolean(),
 });
 
+/** Bi-directional. The receiver of a stream's body has room for more bytes. */
+export const windowUpdateMessageSchema = z.object({
+  type: z.literal("WINDOW_UPDATE"),
+  streamId: z.string().uuid(),
+  bytes: z.number().int().positive().max(0x7fffffff),
+});
+
 /** Bi-directional application-level heartbeat. */
 export const pingMessageSchema = z.object({
   type: z.literal("PING"),
@@ -198,6 +227,7 @@ export const protocolMessageSchema = z.discriminatedUnion("type", [
   httpResponseMessageSchema,
   dataChunkMessageSchema,
   streamEndMessageSchema,
+  windowUpdateMessageSchema,
   pingMessageSchema,
   pongMessageSchema,
   disconnectMessageSchema,
@@ -212,6 +242,7 @@ export type HttpRequestMessage = z.infer<typeof httpRequestMessageSchema>;
 export type HttpResponseMessage = z.infer<typeof httpResponseMessageSchema>;
 export type DataChunkMessage = z.infer<typeof dataChunkMessageSchema>;
 export type StreamEndMessage = z.infer<typeof streamEndMessageSchema>;
+export type WindowUpdateMessage = z.infer<typeof windowUpdateMessageSchema>;
 export type PingMessage = z.infer<typeof pingMessageSchema>;
 export type PongMessage = z.infer<typeof pongMessageSchema>;
 export type DisconnectMessage = z.infer<typeof disconnectMessageSchema>;

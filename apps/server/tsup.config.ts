@@ -15,5 +15,5 @@ export default defineConfig({
   // Their own runtime deps (zod, pino) must therefore be real dependencies
   // of this package — see package.json.
   noExternal: ["@wishtunnel/protocol", "@wishtunnel/types", "@wishtunnel/utils"],
-  external: ["fastify", "ws", "zod", "@fastify/rate-limit", "pino", "pino-pretty"],
+  external: ["fastify", "ws", "zod", "@fastify/rate-limit", "@fastify/proxy-addr", "pino", "pino-pretty"],
 });

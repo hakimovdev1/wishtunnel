@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isNewerVersion, notifyIfOutdated } from "../src/update-check";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isNewerVersion, findUpdate } from "../src/update-check";
 
 describe("isNewerVersion", () => {
   it.each([
@@ -24,59 +24,38 @@ describe("isNewerVersion", () => {
   });
 });
 
-describe("notifyIfOutdated", () => {
-  let errorSpy: ReturnType<typeof vi.spyOn>;
+describe("findUpdate", () => {
+  afterEach(() => vi.unstubAllGlobals());
 
-  beforeEach(() => {
-    errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-  });
+  const stubRegistry = (response: unknown): void => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+  };
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    errorSpy.mockRestore();
-  });
-
-  it("prints a notice when a newer version is published", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ version: "9.9.9" }) }),
-    );
-    notifyIfOutdated("1.0.0");
-    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalled());
-    expect(errorSpy.mock.calls[0]?.[0]).toContain("9.9.9");
+  it("describes a newer published version", async () => {
+    stubRegistry({ ok: true, json: async () => ({ version: "9.9.9" }) });
+    expect(await findUpdate("1.0.0")).toContain("1.0.0 → 9.9.9");
   });
 
   it("stays silent when already on the latest version", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ version: "1.0.0" }) }),
-    );
-    notifyIfOutdated("1.0.0");
-    await new Promise((r) => setTimeout(r, 10));
-    expect(errorSpy).not.toHaveBeenCalled();
+    stubRegistry({ ok: true, json: async () => ({ version: "1.0.0" }) });
+    expect(await findUpdate("1.0.0")).toBeUndefined();
   });
 
   it("never throws when the registry is unreachable", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-    expect(() => notifyIfOutdated("1.0.0")).not.toThrow();
-    await new Promise((r) => setTimeout(r, 10));
-    expect(errorSpy).not.toHaveBeenCalled();
+    expect(await findUpdate("1.0.0")).toBeUndefined();
   });
 
-  it("never throws on a non-ok response", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
-    expect(() => notifyIfOutdated("1.0.0")).not.toThrow();
-    await new Promise((r) => setTimeout(r, 10));
-    expect(errorSpy).not.toHaveBeenCalled();
+  it("ignores a non-ok response", async () => {
+    stubRegistry({ ok: false });
+    expect(await findUpdate("1.0.0")).toBeUndefined();
   });
 
-  it("never throws on a malformed registry response", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ not: "a version" }) }),
-    );
-    expect(() => notifyIfOutdated("1.0.0")).not.toThrow();
-    await new Promise((r) => setTimeout(r, 10));
-    expect(errorSpy).not.toHaveBeenCalled();
-  });
+  it.each([{ not: "a version" }, { version: 7 }, { version: "9.9.9\u001b[2J" }])(
+    "ignores a malformed registry response: %j",
+    async (body) => {
+      stubRegistry({ ok: true, json: async () => body });
+      expect(await findUpdate("1.0.0")).toBeUndefined();
+    },
+  );
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PassThrough } from "node:stream";
+import { PassThrough, Writable } from "node:stream";
 import { StreamRegistry } from "../src/stream-registry";
 
 describe("StreamRegistry", () => {
@@ -121,5 +121,49 @@ describe("StreamRegistry", () => {
     const registry = new StreamRegistry();
     registry.register("s1", new PassThrough());
     expect(() => registry.destroy("s1", new Error("boom"))).not.toThrow();
+  });
+});
+
+describe("StreamRegistry with onlyWhenStalled", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("leaves a quiet stream alone", () => {
+    const registry = new StreamRegistry({ idleTimeoutMs: 100, onlyWhenStalled: true });
+    const out = new PassThrough();
+    registry.register("quiet", out);
+    vi.advanceTimersByTime(1_000);
+    expect(registry.has("quiet")).toBe(true);
+    expect(out.destroyed).toBe(false);
+    registry.destroyAll();
+  });
+
+  it("destroys a stream whose reader takes nothing", () => {
+    const registry = new StreamRegistry({ idleTimeoutMs: 100, onlyWhenStalled: true });
+    const stuck = new Writable({ highWaterMark: 1, write: () => {} });
+    registry.register("stuck", stuck);
+    registry.write("stuck", Buffer.from("bytes"));
+    vi.advanceTimersByTime(99);
+    expect(registry.has("stuck")).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(registry.has("stuck")).toBe(false);
+    expect(stuck.destroyed).toBe(true);
+  });
+
+  it("gives a slow reader that makes progress more time", () => {
+    const registry = new StreamRegistry({ idleTimeoutMs: 100, onlyWhenStalled: true });
+    const callbacks: (() => void)[] = [];
+    const slow = new Writable({ write: (_chunk, _encoding, done) => void callbacks.push(done) });
+    registry.register("slow", slow);
+    registry.write("slow", Buffer.from("one"));
+    registry.write("slow", Buffer.from("two"));
+    callbacks.shift()?.();
+    vi.advanceTimersByTime(150);
+    expect(registry.has("slow")).toBe(true);
+    registry.destroyAll();
   });
 });

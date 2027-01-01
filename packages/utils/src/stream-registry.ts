@@ -11,6 +11,12 @@ export type RemovalReason = "ended" | "destroyed" | "timeout" | "closed" | "repl
 export interface StreamRegistryOptions {
   /** Destroy streams that receive no writes for this long. Default 120 s. */
   idleTimeoutMs?: number;
+  /**
+   * Only destroy an idle stream when its reader is stuck: bytes are still
+   * buffered and none drained during the whole window. A stream that is merely
+   * quiet (server-sent events, long polling) is left alone. Default false.
+   */
+  onlyWhenStalled?: boolean;
 }
 
 /**
@@ -24,9 +30,11 @@ export interface StreamRegistryOptions {
 export class StreamRegistry {
   private readonly streams = new Map<string, RegistryEntry>();
   private readonly idleTimeoutMs: number;
+  private readonly onlyWhenStalled: boolean;
 
   constructor(options: StreamRegistryOptions = {}) {
     this.idleTimeoutMs = options.idleTimeoutMs ?? 120_000;
+    this.onlyWhenStalled = options.onlyWhenStalled ?? false;
   }
 
   register(
@@ -57,11 +65,12 @@ export class StreamRegistry {
   }
 
   /** Write a chunk to a stream. Returns false if unknown or backed up. */
-  write(streamId: string, chunk: Buffer): boolean {
+  write(streamId: string, chunk: Buffer, onFlushed?: (err?: Error | null) => void): boolean {
     const entry = this.streams.get(streamId);
     if (!entry) return false;
+    const flowing = entry.writable.write(chunk, onFlushed);
     this.touch(streamId);
-    return entry.writable.write(chunk);
+    return flowing;
   }
 
   /** Reset the idle timer (call on any activity for the stream). */
@@ -130,7 +139,18 @@ export class StreamRegistry {
   }
 
   private startIdleTimer(streamId: string): NodeJS.Timeout {
+    const bufferedAtStart = this.streams.get(streamId)?.writable.writableLength ?? 0;
     const timer = setTimeout(() => {
+      const entry = this.streams.get(streamId);
+      if (this.onlyWhenStalled && entry) {
+        const buffered = entry.writable.writableLength;
+        // Measured against the start of this window: an untouched buffer means
+        // the reader took nothing at all.
+        if (buffered === 0 || buffered < bufferedAtStart || bufferedAtStart === 0) {
+          entry.timer = this.startIdleTimer(streamId);
+          return;
+        }
+      }
       this.remove(streamId, "timeout", new Error(`stream ${streamId} idle timeout`));
     }, this.idleTimeoutMs);
     timer.unref?.();

@@ -1,16 +1,18 @@
 import type { Readable } from "node:stream";
 import {
   MAX_CHUNK_SIZE,
+  encodeDataFrame,
   encodeMessage,
   type DataChunkMessage,
   type StreamEndMessage,
 } from "@wishtunnel/protocol";
+import { chunkCost, type SendWindow } from "./flow-window";
 
 /** Structural WebSocket type so tests can mock and both `ws` client/server sockets fit. */
 export interface WebSocketLike {
   readonly bufferedAmount: number;
   readonly readyState: number;
-  send(data: string, cb?: (err?: Error) => void): void;
+  send(data: string | Buffer, cb?: (err?: Error) => void): void;
 }
 
 export const WS_OPEN = 1;
@@ -41,7 +43,14 @@ export interface PumpOptions {
   endOnFinish?: boolean;
   /** Abort with MAX_BYTES_EXCEEDED after this many raw bytes. Default unlimited. */
   maxBytes?: number;
+  /** Send bodies as binary frames. Only for peers that understand them. */
+  binary?: boolean;
+  /** Also pause while the receiving peer has not made room. */
+  window?: SendWindow;
 }
+
+/** While waiting for the peer, how often to check that the socket still lives. */
+const WINDOW_LIVENESS_INTERVAL_MS = 1_000;
 
 /**
  * Pipe a Node.js Readable into a WebSocket as a sequence of DATA_CHUNK
@@ -71,24 +80,36 @@ export function pumpStreamToWebSocket(
   const pollIntervalMs = options.pollIntervalMs ?? 10;
   const endOnFinish = options.endOnFinish ?? true;
   const maxBytes = options.maxBytes ?? Number.POSITIVE_INFINITY;
+  const { binary = false, window } = options;
 
   return new Promise<void>((resolve, reject) => {
     let settled = false;
     let sentBytes = 0;
     let pollTimer: NodeJS.Timeout | undefined;
 
-    const sendRaw = (payload: DataChunkMessage | StreamEndMessage): boolean => {
+    const sendRaw = (payload: string | Buffer): boolean => {
       if (ws.readyState !== WS_OPEN) return false;
       try {
-        ws.send(encodeMessage(payload));
+        ws.send(payload);
         return true;
       } catch {
         return false;
       }
     };
 
+    const encodeChunk = (chunk: Buffer): string | Buffer => {
+      if (binary) return encodeDataFrame(streamId, chunk);
+      const message: DataChunkMessage = {
+        type: "DATA_CHUNK",
+        streamId,
+        chunk: chunk.toString("base64"),
+      };
+      return encodeMessage(message);
+    };
+
     const sendEnd = (error: boolean): void => {
-      sendRaw({ type: "STREAM_END", streamId, error });
+      const message: StreamEndMessage = { type: "STREAM_END", streamId, error };
+      sendRaw(encodeMessage(message));
     };
 
     const cleanup = (): void => {
@@ -118,20 +139,28 @@ export function pumpStreamToWebSocket(
       reject(err);
     };
 
-    const schedulePoll = (): void => {
-      pollTimer = setTimeout(() => {
+    const tryResume = (): void => {
+      if (settled) return;
+      if (pollTimer !== undefined) {
+        clearTimeout(pollTimer);
         pollTimer = undefined;
-        if (settled) return;
-        if (ws.readyState !== WS_OPEN) {
-          fail(new PumpError("WS_CLOSED", "WebSocket closed while stream was paused"), true);
-          return;
-        }
-        if (ws.bufferedAmount <= lowWaterMark) {
-          readable.resume();
-        } else {
-          schedulePoll();
-        }
-      }, pollIntervalMs);
+      }
+      if (ws.readyState !== WS_OPEN) {
+        fail(new PumpError("WS_CLOSED", "WebSocket closed while stream was paused"), true);
+        return;
+      }
+      if (!window?.blocked && ws.bufferedAmount <= lowWaterMark) readable.resume();
+      else schedulePoll();
+    };
+
+    const schedulePoll = (): void => {
+      let interval = pollIntervalMs;
+      if (window?.blocked) {
+        // The grant wakes us; the timer only notices a socket that died.
+        window.whenOpen(tryResume);
+        interval = WINDOW_LIVENESS_INTERVAL_MS;
+      }
+      pollTimer = setTimeout(tryResume, interval);
       pollTimer.unref?.();
     };
 
@@ -150,18 +179,14 @@ export function pumpStreamToWebSocket(
 
       for (let offset = 0; offset < buf.length; offset += chunkSize) {
         const slice = buf.subarray(offset, Math.min(offset + chunkSize, buf.length));
-        const ok = sendRaw({
-          type: "DATA_CHUNK",
-          streamId,
-          chunk: slice.toString("base64"),
-        });
-        if (!ok) {
+        if (!sendRaw(encodeChunk(slice))) {
           fail(new PumpError("WS_CLOSED", "WebSocket closed while pumping stream"), true);
           return;
         }
+        window?.take(chunkCost(slice.length));
       }
 
-      if (ws.bufferedAmount >= highWaterMark) {
+      if (window?.blocked || ws.bufferedAmount >= highWaterMark) {
         readable.pause();
         schedulePoll();
       }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { StreamRegistry, createSilentLogger } from "@wishtunnel/utils";
+import { StreamMux, createSilentLogger } from "@wishtunnel/utils";
 import { ConnectionManager, type Tunnel } from "../src/connection-manager";
 
 const GRACE_MS = 60_000;
@@ -11,8 +11,11 @@ function makeTunnel(tunnelId: string, subdomain: string): Tunnel {
     url: `https://${subdomain}.wt.test`,
     protocol: "http",
     socket: {} as Tunnel["socket"],
-    responses: new StreamRegistry(),
+    responses: new StreamMux({} as Tunnel["socket"]),
     pending: new Map(),
+    supportsWebSocket: false,
+    upgraded: new Set(),
+    upgradeRate: { count: 0, resetAt: 0 },
     missedPongs: 0,
   };
 }
