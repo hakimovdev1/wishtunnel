@@ -4,12 +4,16 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.server
     restart: unless-stopped
+    # Longer than SHUTDOWN_GRACE_MS (15 s), so open downloads can finish.
+    stop_grace_period: 30s
     environment:
       PORT: "8080"
       HOST: "0.0.0.0"
-      DOMAIN: "wishtunnel.com"
+      DOMAIN: "tunnel.wishdevs.uz"
       PUBLIC_SCHEME: "https"
-      # JWT_SECRET: "change-me-to-a-long-random-secret"
+      # Required for a public server: without it anyone can open tunnels.
+      # Use the same value as the token bot, e.g. from `openssl rand -hex 32`.
+      JWT_SECRET: "${JWT_SECRET:?set JWT_SECRET in deploy/.env}"
       LOG_LEVEL: "info"
     expose:
       - "8080"
@@ -20,16 +24,17 @@ services:
     image: nginx:1.27-alpine
     restart: unless-stopped
     depends_on:
-      - wishtunnel-server
+      wishtunnel-server:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
-      # Wildcard certificate for *.wishtunnel.com (e.g. from certbot/acme.sh
+      # Wildcard certificate for *.tunnel.wishdevs.uz (e.g. from certbot/acme.sh
       # via DNS-01 challenge — wildcards require DNS validation).
-      - /etc/letsencrypt/live/wishtunnel.com/fullchain.pem:/etc/nginx/certs/fullchain.pem:ro
-      - /etc/letsencrypt/live/wishtunnel.com/privkey.pem:/etc/nginx/certs/privkey.pem:ro
+      - /etc/letsencrypt/live/tunnel.wishdevs.uz/fullchain.pem:/etc/nginx/certs/fullchain.pem:ro
+      - /etc/letsencrypt/live/tunnel.wishdevs.uz/privkey.pem:/etc/nginx/certs/privkey.pem:ro
     networks:
       - wishtunnel
 
