@@ -42,13 +42,13 @@ importers:
         specifier: ^8.5.13
         version: 8.18.1
       '@wishtunnel/protocol':
-        specifier: ^1.2.0
+        specifier: ^1.2.1
         version: link:../../packages/protocol
       '@wishtunnel/types':
-        specifier: ^1.2.0
+        specifier: ^1.2.1
         version: link:../../packages/types
       '@wishtunnel/utils':
-        specifier: ^1.2.0
+        specifier: ^1.2.1
         version: link:../../packages/utils
       chalk:
         specifier: ^5.3.0
@@ -97,13 +97,13 @@ importers:
         specifier: ^8.5.13
         version: 8.18.1
       '@wishtunnel/protocol':
-        specifier: ^1.2.0
+        specifier: ^1.2.1
         version: link:../../packages/protocol
       '@wishtunnel/types':
-        specifier: ^1.2.0
+        specifier: ^1.2.1
         version: link:../../packages/types
       '@wishtunnel/utils':
-        specifier: ^1.2.0
+        specifier: ^1.2.1
         version: link:../../packages/utils
       undici:
         specifier: ^7.30.5
@@ -118,13 +118,13 @@ importers:
   packages/types:
     dependencies:
       '@wishtunnel/protocol':
-        specifier: ^1.2.0
+        specifier: ^1.2.1
         version: link:../protocol
 
   packages/utils:
     dependencies:
       '@wishtunnel/protocol':
-        specifier: ^1.2.0
+        specifier: ^1.2.1
         version: link:../protocol
       pino:
         specifier: ^9.5.0

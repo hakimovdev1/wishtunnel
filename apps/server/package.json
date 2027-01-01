@@ -1,6 +1,6 @@
 {
   "name": "@wishtunnel/server",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Wishtunnel server: Fastify reverse proxy + WebSocket tunnel gateway.",
   "license": "MIT",
   "type": "module",
@@ -35,9 +35,9 @@
   },
   "devDependencies": {
     "@types/ws": "^8.5.13",
-    "@wishtunnel/protocol": "^1.2.0",
-    "@wishtunnel/types": "^1.2.0",
-    "@wishtunnel/utils": "^1.2.0",
+    "@wishtunnel/protocol": "^1.2.1",
+    "@wishtunnel/types": "^1.2.1",
+    "@wishtunnel/utils": "^1.2.1",
     "undici": "^7.30.5"
   },
   "author": "Rasulbek Hakimov <rasulbekhakimovdev@gmail.com>",

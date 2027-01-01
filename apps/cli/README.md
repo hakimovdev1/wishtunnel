@@ -13,7 +13,7 @@ Requires Node.js 22 or newer. The first time you run it, the CLI asks you to sig
   wishtunnel  — secure tunnels to localhost
 
   Status:      ● Online
-  Version:     v1.2.0
+  Version:     v1.2.1
   Forwarding:  https://swift-otter-3fa1.tunnel.wishdevs.uz -> http://127.0.0.1:3000
   Tunnel ID:   5f0c2e8a-3b1d-4e7a-9c2f-1a2b3c4d5e6f
   Uptime:      3m 12s

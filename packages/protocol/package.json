@@ -1,6 +1,6 @@
 {
   "name": "@wishtunnel/protocol",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Wishtunnel wire protocol: Zod message schemas shared by the CLI and the server.",
   "license": "MIT",
   "type": "module",
