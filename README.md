@@ -66,6 +66,6 @@ Checks: `pnpm test`, `pnpm lint`, `pnpm typecheck`
 
 ## Help and license
 
-Found a bug or have an idea? Open an issue. For security problems, follow [SECURITY.md](SECURITY.md) instead.
+Found a bug or have an idea? Open an issue. For security problems, follow [SECURITY.md](SECURITY.md) instead. Want to help with the code? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [MIT](LICENSE)

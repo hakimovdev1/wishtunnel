@@ -1,0 +1,55 @@
+name: Bug report
+description: Something does not work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problem?** Do not report it here. Use [a private report](https://github.com/hakimovdev1/wishtunnel/security/advisories/new) instead.
+
+        Issues are public. Remove tokens, tunnel addresses you want to keep private, and anything from `~/.wishtunnel/config.json`.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Also say what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start my app on port 3000
+        2. Run `wishtunnel http 3000`
+        3. Open the address in a browser
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part is it about?
+      options:
+        - CLI
+        - Self-hosted server
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `wishtunnel --version`. For your own server, the release or commit it runs.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and Node.js version
+      placeholder: Ubuntu 24.04, Node.js 22.12
+  - type: textarea
+    id: output
+    attributes:
+      label: Error message or terminal output
+      description: Check it for tokens first.
+      render: text
